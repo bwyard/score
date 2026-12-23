@@ -2,15 +2,16 @@ import { describe, it, expect } from 'vitest'
 import { createStepSequencer } from '../src/stepSequencer.js'
 import { createTransport } from '../src/transport.js'
 import type { Transport } from '../src/transport.js'
-import type { Position } from '../src/types.js'
+import type { Position, TickPosition } from '../src/types.js'
 import { mockContext } from './utils/harness.js'
 
 // Minimal mock transport — fires ticks synchronously for behavioral tests.
 // Only implements the subset of Transport that createStepSequencer uses.
 const makeMockTransport = (bpm = 120) => {
-  const tickCallbacks: Array<(pos: Position) => void> = []
+  const tickCallbacks: Array<(pos: TickPosition) => void> = []
+  const clock = { index: 0 }
   const transport = {
-    onTick: (cb: (pos: Position) => void) => { tickCallbacks.push(cb) },
+    onTick: (cb: (pos: TickPosition) => void) => { tickCallbacks.push(cb) },
     onBeat: (_cb: (pos: Position) => void) => {},
     onBar:  (_cb: (pos: Position) => void) => {},
     play: () => {}, stop: () => {}, pause: () => {}, seek: () => {}, dispose: () => {},
@@ -20,7 +21,8 @@ const makeMockTransport = (bpm = 120) => {
     setBPM: () => {},
   } as unknown as Transport
   const fireTick = (pos: Partial<Position> = {}) => {
-    const p: Position = { bar: 0, beat: 0, tick: 0, time: 0, ...pos }
+    const p: TickPosition = { bar: 0, beat: 0, tick: 0, time: 0, ...pos, index: clock.index }
+    clock.index += 1
     tickCallbacks.forEach(cb => { cb(p) })
   }
   return { transport, fireTick }

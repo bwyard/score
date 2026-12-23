@@ -34,8 +34,11 @@ export type ClockProps = {
  * derived from `audioContext.currentTime`.
  */
 export type Clock = {
-  /** Start the clock from tick 0. No-op if already running. */
-  readonly start: () => void
+  /**
+   * Start the clock from tick 0. No-op if already running.
+   * @param at - Audio time of the first tick. Defaults to now.
+   */
+  readonly start: (at?: number) => void
   /** Stop the clock and reset the tick counter. No-op if already stopped. */
   readonly stop: () => void
   /** Update the BPM at any time; takes effect on the next scheduled tick. */
@@ -122,7 +125,7 @@ export const createClock = (context: ClockContext, props?: ClockProps): Clock =>
   const callbacks: Array<(tickTime: number, tickNumber: number) => void> = []
 
   const schedule = (): void => {
-    while (state.nextTickTime < context.currentTime + scheduleAheadSec) {
+    while (state.running && state.nextTickTime < context.currentTime + scheduleAheadSec) {
       const currentTickNumber = state.tick
       const currentTickTime = state.nextTickTime
       for (const cb of callbacks) {
@@ -133,17 +136,20 @@ export const createClock = (context: ClockContext, props?: ClockProps): Clock =>
     }
   }
 
+  const isRunning = (): boolean => state.running
+
   const loop = (): void => {
-    if (!state.running) return
+    if (!isRunning()) return
     schedule()
-    state.timerId = scheduleFn(loop, lookaheadMs)
+    // A tick callback may have stopped the clock.
+    if (isRunning()) state.timerId = scheduleFn(loop, lookaheadMs)
   }
 
   const clock: Clock = {
-    start: (): void => {
+    start: (at?: number): void => {
       if (state.running) return
       state.running = true
-      state.nextTickTime = context.currentTime
+      state.nextTickTime = Math.max(at ?? 0, context.currentTime)
       state.tick = 0
       loop()
     },

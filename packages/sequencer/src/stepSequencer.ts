@@ -83,21 +83,22 @@ export type StepSequencerProps<T = number> = {
 export type StepSequencer<T = number> = {
   /** Replace the active pattern at any time. Takes effect on the next tick. */
   readonly setPattern: (pattern: PatternInput<T>) => void
-  /** The total number of ticks that have fired since the sequencer was created. */
+  /** Number of steps reached, counted from the start of the song. */
   readonly currentStep: number
   /** Reset the step counter to zero. The transport subscription remains active. */
   readonly dispose: () => void
 }
 
-// HARDWARE BOUNDARY — step sequencer drives transport ticks. let is replaced with
-// const state per the no-let rule; property mutation is the boundary exception.
+// HARDWARE BOUNDARY — property mutation on const state, no let.
+// `transforms` and `chance` only remember results that depend on earlier steps, so a
+// sequencer that starts partway through a song catches up to the same values.
 type SequencerState<T> = {
+  source:     PatternInput<T>
   pattern:    PatternInput<T>
   steps:      number
   step:       number
-  subTick:    number   // ticks within current step (stretch implementation)
-  cycleCount: number   // completed cycles (every-n implementation)
-  prbSeed:    number   // running PRNG seed (stepProb implementation)
+  transforms: number                                  // `every` transforms applied to `pattern`
+  chance:     { step: number; seed: number; roll: number }
 }
 
 /**
@@ -134,13 +135,38 @@ export const createStepSequencer = <T = number>(
   props: StepSequencerProps<T>,
   onStep: (value: T, step: number, position: Position) => void,
 ): StepSequencer<T> => {
+  const firstChance = () => ({ step: -1, seed: props.seed ?? 0, roll: 0 })
+
   const state: SequencerState<T> = {
+    source:     props.pattern,
     pattern:    props.pattern,
     steps:      props.steps ?? (Array.isArray(props.pattern) ? props.pattern.length : 16),
     step:       0,
-    subTick:    0,
-    cycleCount: 0,
-    prbSeed:    props.seed ?? 0,
+    transforms: 0,
+    chance:     firstChance(),
+  }
+
+  const applyTransforms = (cycle: number): void => {
+    const every = props.every
+    if (every === undefined || !Array.isArray(state.pattern)) return
+    const due = Math.floor(cycle / every.n)
+    if (due < state.transforms) {
+      state.pattern = state.source
+      state.transforms = 0
+    }
+    while (state.transforms < due) {
+      state.pattern = every.transform(state.pattern as unknown as number[]) as unknown as PatternInput<T>
+      state.transforms += 1
+    }
+  }
+
+  const rollFor = (step: number): number => {
+    if (step < state.chance.step) state.chance = firstChance()
+    while (state.chance.step < step) {
+      const [roll, seed] = prngNext(state.chance.seed)
+      state.chance = { step: state.chance.step + 1, seed, roll }
+    }
+    return state.chance.roll
   }
 
   const resolvePattern = (currentStep: number, bar: number): T => {
@@ -154,34 +180,20 @@ export const createStepSequencer = <T = number>(
     return state.pattern(currentStep, bar, props.seed)
   }
 
-  transport.onTick((position: Position): void => {
-    // Stretch — only fire on sub-tick 0 of each step interval
+  transport.onTick((position): void => {
     const ticksPerStep = props.stretch !== undefined ? Math.max(1, Math.round(props.stretch)) : 1
-    const isFire = state.subTick === 0
-    state.subTick = (state.subTick + 1) % ticksPerStep
-    if (!isFire) return
+    if (position.index % ticksPerStep !== 0) return
 
-    const currentStepNumber = state.step % state.steps
-
-    // Every — at start of new cycle, apply transform if cycle count is divisible by n
-    if (
-      props.every !== undefined &&
-      currentStepNumber === 0 &&
-      state.cycleCount > 0 &&
-      state.cycleCount % props.every.n === 0 &&
-      Array.isArray(state.pattern)
-    ) {
-      state.pattern = props.every.transform(state.pattern as number[]) as unknown as PatternInput<T>
-    }
+    const step = position.index / ticksPerStep
+    const currentStepNumber = step % state.steps
+    state.step = step + 1
+    applyTransforms(Math.floor(step / state.steps))
 
     // Degrade — seeded per-step probability drop. Step counter advances even when dropped.
     if (props.degrade !== undefined && props.degrade > 0) {
       const degradeSeed = ((currentStepNumber * 1237 + position.bar * 4567) ^ (props.seed ?? 0)) >>> 0
       const [rand] = prngNext(degradeSeed)
-      if (rand < props.degrade) {
-        state.step += 1  // ADVANCE — dropped steps still count
-        return
-      }
+      if (rand < props.degrade) return
     }
 
     // Mask gate — skip step if mask value is falsy at this step
@@ -194,13 +206,11 @@ export const createStepSequencer = <T = number>(
       return Boolean(props.mask(currentStepNumber, position.bar, props.seed))
     })()
 
-    // StepProb gate — probabilistic gate; PRNG always advances for determinism
+    // StepProb gate — seeded roll per step
     const probAllow = (() => {
       if (props.stepProb === undefined) return true
       const threshold = props.stepProb[currentStepNumber % props.stepProb.length] ?? 1
-      const [rand, nextSeed] = prngNext(state.prbSeed)
-      state.prbSeed = nextSeed  // ADVANCE — deterministic mutation
-      return rand < threshold
+      return rollFor(step) < threshold
     })()
 
     if (maskAllow && probAllow) {
@@ -238,12 +248,11 @@ export const createStepSequencer = <T = number>(
         }
       }
     }
-    state.step += 1  // ADVANCE — the only forward-time mutation permitted
-    if (currentStepNumber + 1 >= state.steps) state.cycleCount += 1
   })
 
   const sequencer: StepSequencer<T> = {
     setPattern: (pattern: PatternInput<T>): void => {
+      state.source = pattern
       state.pattern = pattern
       if (Array.isArray(pattern)) {
         state.steps = props.steps ?? pattern.length
@@ -255,9 +264,9 @@ export const createStepSequencer = <T = number>(
     dispose: (): void => {
       // Reset state — transport owns the tick subscription lifecycle
       state.step       = 0
-      state.subTick    = 0
-      state.cycleCount = 0
-      state.prbSeed    = props.seed ?? 0
+      state.pattern    = state.source
+      state.transforms = 0
+      state.chance     = firstChance()
     },
   }
 

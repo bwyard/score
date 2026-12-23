@@ -46,7 +46,7 @@ import {
 } from '@score/instruments'
 import { createMixer } from '@score/mixer'
 import { createTransport, createStepSequencer } from '@score/sequencer'
-import type { PatternInput } from '@score/sequencer'
+import type { PatternInput, Position } from '@score/sequencer'
 import { resolveFreq } from '@score/dsl'
 import { scaleNotes } from '@score/pattern'
 import type {
@@ -554,13 +554,19 @@ export type PatchProps = {
 // ── Engine ────────────────────────────────────────────────────────────────────
 
 export type ScoreEngine = {
-  readonly start:     () => void
+  /**
+   * Start playing.
+   * @param from - Where to start: the audio time of the first step and the bar it belongs to.
+   *   Defaults to now, at bar 0.
+   */
+  readonly start:     (from?: { readonly time: number; readonly bar: number }) => void
   readonly stop:      () => void
   readonly dispose:   () => void
   readonly bpm:       number
   /** Current bar count (absolute, resets on stop). */
   readonly bars:      number
-  readonly onBar:     (callback: () => void) => void
+  /** Fires at the start of every bar, before its first step is scheduled. */
+  readonly onBar:     (callback: (position: Position) => void) => void
   /**
    * Fires on every sequencer step with the zero-based step index and the
    * total step count for the cursor pattern. Use this for punchcard cursor
@@ -733,24 +739,19 @@ const dispatchTheremin = (
   ctx: Context,
   comp: InstrumentDescriptor,
   dest: GainNode,
-): void => {
+): GainNode => {
   const props = comp.props as ThereminDSLProps
-  // Fade-in wrapper — starts at 0, ramps to 1.0 over 30ms so the theremin
-  // oscillator's hard start is inaudible.
-  const fadeIn = ctx.createGain({ gain: 0 })
-  fadeIn.connect(dest)
-  fadeIn.scheduleEnvelope({
-    peak: 1.0, attack: 0.03, decay: 0, sustain: 1,
-    release: 0, startTime: ctx.currentTime, duration: 3600,
-  })
+  const output = ctx.createGain({ gain: 0 })
+  output.connect(dest)
   const t = createTheremin(ctx, {
     ...(props.note         !== undefined && { note:         props.note }),
     ...(props.vibratoRate  !== undefined && { vibratoRate:  props.vibratoRate }),
     ...(props.vibratoDepth !== undefined && { vibratoDepth: props.vibratoDepth }),
     ...(props.gain         !== undefined && { gain:         props.gain }),
   })
-  t.connect(fadeIn)
+  t.connect(output)
   t.start()
+  return output
 }
 
 // Model C — Sax: persistent voice, setFrequency + trigger per step
@@ -835,8 +836,11 @@ const dispatchArp = (
 
 // ── createScoreEngine ─────────────────────────────────────────────────────────
 
-export const createScoreEngine = async (song: SongDefinition): Promise<ScoreEngine> => {
-  const ctx = webAudioBackend.createContext({ seed: song.seed })
+export const createScoreEngine = async (
+  song: SongDefinition,
+  options: { readonly context?: Context } = {},
+): Promise<ScoreEngine> => {
+  const ctx = options.context?.withSeed(song.seed) ?? webAudioBackend.createContext({ seed: song.seed })
   // masterVolume: 0.72 — leaves headroom so simultaneous hits don't push the
   // limiter into heavy pumping. limiterCeiling -1.5 dBFS gives the compressor
   // more range before onset, reducing audible pump artifacts at pattern repeats.
@@ -919,6 +923,9 @@ export const createScoreEngine = async (song: SongDefinition): Promise<ScoreEngi
   // INSTRUMENT_REGISTRY dispatch replaces the previous 14-case switch.
   // Unknown instrument types throw createScoreError (guard at top of loop body).
 
+  // Voices with no steps: silent until the engine starts.
+  const drones: GainNode[] = []
+
   descriptors.forEach((comp, i) => {
     const dest = channelInputs[i]
     if (!dest) return
@@ -973,7 +980,7 @@ export const createScoreEngine = async (song: SongDefinition): Promise<ScoreEngi
 
     // ── Model C — Theremin (continuous, no step sequencer) ───────────────────
     if (instrumentType === 'theremin') {
-      dispatchTheremin(ctx, comp, dest)
+      drones.push(dispatchTheremin(ctx, comp, dest))
       return
     }
 
@@ -1065,16 +1072,23 @@ export const createScoreEngine = async (song: SongDefinition): Promise<ScoreEngi
   })
 
   return {
-    start:     () => { transport.play() },
-    stop:      () => { transport.stop() },
+    start:     (from) => {
+      if (from !== undefined) transport.seek(from.bar)
+      transport.play(from?.time)
+      drones.forEach(drone => { drone.setGain(1, from?.time) })
+    },
+    stop:      () => {
+      transport.stop()
+      drones.forEach(drone => { drone.setGain(0) })
+    },
     dispose:   () => {
       transport.dispose()
       mixer.dispose()
-      ctx.close().catch(() => {})
+      if (options.context === undefined) ctx.close().catch(() => {})
     },
     get bpm()  { return transport.bpm },
     get bars() { return transport.position.bar },
-    onBar:  (callback: () => void) => { transport.onBar(callback) },
+    onBar:  (callback) => { transport.onBar(callback) },
     onStep: (callback: (step: number, stepCount: number) => void) => {
       stepCallbacks.push(callback)
     },

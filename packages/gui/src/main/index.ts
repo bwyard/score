@@ -3,7 +3,8 @@ import path                                          from 'node:path'
 import { mkdirSync, readFileSync, writeFileSync }    from 'node:fs'
 import vm                                            from 'node:vm'
 import { registerShortcuts }                         from './shortcuts.js'
-import { createScoreEngine, isPartDescriptor, partToInstrumentDescriptor } from '@score/cli/engine'
+import { isPartDescriptor, partToInstrumentDescriptor } from '@score/cli/engine'
+import { createLiveSession }                         from '@score/cli/live'
 import type { PatchProps, ScoreEngine }              from '@score/cli/engine'
 import {
   Kick, Snare, HiHat, Synth, Sample, Theremin, Sax, Arp,
@@ -57,9 +58,6 @@ type EngineSlot = {
 // Wrapped in const objects so references are never reassigned (no let).
 const slotRef:      { value: EngineSlot | null }                          = { value: null }
 const winRef:       { value: BrowserWindow | null }                       = { value: null }
-// Bar-boundary hot-swap: when code is eval'd while playing, the new song queues
-// here and is applied at the next onBar callback for a seamless transition.
-const pendingRef:   { value: SongDefinition | null }                      = { value: null }
 // Analysis interval — reads waveform from AnalyserNode at ~20fps while playing.
 // Const wrapper prevents let; the interval handle is mutated via .value.
 const intervalRef:  { value: ReturnType<typeof setInterval> | null }      = { value: null }
@@ -191,104 +189,65 @@ const startAnalysis = (): void => {
   }, 50) // ~20fps
 }
 
-const teardown = (): void => {
-  stopAnalysis()
-  displayTick.stop()
-  tickCache.dirty = false
-  const slot = slotRef.value
-  if (!slot) return
-  slotRef.value = null
-  try { slot.engine.stop() } catch { /* ignore */ }
-  // Defer dispose by 300 ms — scheduled oscillator notes finish their natural
-  // envelope before the audio context closes, preventing a hard-cut pop.
-  setTimeout(() => {
-    try { slot.engine.dispose() } catch { /* ignore */ }
-  }, 300)
-}
+const isTestMode = process.env['SCORE_TEST'] === '1'
+const MASTER_VOLUME = isTestMode ? 0 : 0.72
+
+// Edits are built while the current song plays and take over at the next bar.
+const session = createLiveSession({
+  onPending: pending => { send('engine:pending', { pending }) },
+  onEngine: (engine, song) => {
+    const slot = { engine, playing: session.playing, bpm: song.bpm, bars: slotRef.value?.bars ?? 0 }
+    slotRef.value = slot
+    engine.patch({ masterVolume: MASTER_VOLUME })
+
+    // Writes to tickCache only — the display tick loop sends IPC at ~60fps.
+    // time (audioContext.currentTime) is excluded from IPC (ADR 027).
+    engine.onStep((step, stepCount) => {
+      tickCache.step      = step
+      tickCache.stepCount = stepCount
+      tickCache.bar       = slot.bars
+      tickCache.beat      = stepCount > 0 ? Math.floor(step / (stepCount / 4)) : 0
+      tickCache.bpm       = slot.bpm
+      tickCache.dirty     = true
+    })
+    engine.onBar(({ bar }) => {
+      slot.bars = bar
+      if (slotRef.value === slot) pushState()
+    })
+    displayTick.start()
+  },
+})
 
 // Panic stop — immediate all-stop without bar-boundary wait.
-// Called by Cmd/Ctrl+. global shortcut and transport:stop IPC.
+// Called by the Cmd/Ctrl+. global shortcut and transport:stop IPC.
 const panicStop = (): void => {
   const slot = slotRef.value
   if (!slot || !slot.playing) return
   stopAnalysis()
-  pendingRef.value = null
-  try { slot.engine.stop() } catch { /* ignore */ }
-  // Hard-cut all audio immediately — kills reverb/delay tails on panic stop.
-  // masterVolume is restored to 0.72 on next transport:play.
-  try { slot.engine.patch({ masterVolume: 0 }) } catch { /* ignore */ }
+  session.stop()
+  // Kills reverb and delay tails. transport:play restores the volume.
+  slot.engine.patch({ masterVolume: 0 })
   slot.playing = false
   slot.bars    = 0
   pushState()
-  send('engine:pending', { pending: false })
   send('engine:panic', undefined)
 }
 
-const boot = async (song: SongDefinition, barOffset = 0): Promise<void> => {
-  // t184 — Try to boot the new engine BEFORE tearing down the current one.
-  // If createScoreEngine throws, the previous engine keeps running uninterrupted.
-  let engine: ScoreEngine
-  try {
-    engine = await createScoreEngine(song)
-  } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : String(err)
-    const stack   = err instanceof Error ? err.stack : undefined
-    console.error('[score-studio] engine boot failed — keeping previous engine running', err)
-    send('engine:error', { message, ...(stack !== undefined ? { stack } : {}) })
-    return
-  }
-  teardown()
-  slotRef.value = { engine, playing: false, bpm: song.bpm, bars: barOffset }
+const reportEngineError = (err: unknown): void => {
+  const message = err instanceof Error ? err.message : String(err)
+  const stack   = err instanceof Error ? err.stack : undefined
+  console.error('[score-studio] engine boot failed — keeping previous engine running', err)
+  send('engine:error', { message, ...(stack !== undefined ? { stack } : {}) })
+}
 
-  // In test mode (SCORE_TEST=1) mute master output — engine still runs, IPC still fires,
-  // but no audio comes out of the speakers.
-  if (process.env['SCORE_TEST'] === '1') engine.patch({ masterVolume: 0 })
-  // Per-step cache write — fires at full audio tick rate.
-  // Does NOT send IPC directly — writes to tickCache so the display tick loop
-  // can send 'display:tick' at ~60fps without IPC at the full audio rate.
-  // bar and beat are derived from engine state; time (audioContext.currentTime)
-  // is renderer-side only and excluded from IPC (ADR 027).
-  engine.onStep((step, stepCount) => {
-    const s = slotRef.value
-    tickCache.step      = step
-    tickCache.stepCount = stepCount
-    tickCache.bar       = s ? s.bars : 0
-    tickCache.beat      = stepCount > 0 ? Math.floor(step / (stepCount / 4)) : 0
-    tickCache.bpm       = s ? s.bpm : 120
-    tickCache.dirty     = true
-  })
-  displayTick.start()
-  engine.onBar(() => {
-    const s = slotRef.value
-    if (!s) return
-    // Accumulate bar count across engine restarts — never reset the session counter
-    s.bars = barOffset + engine.bars
-    // Bar-boundary hot-swap: if a new song was eval'd while playing, apply it
-    // at this bar boundary so changes land on a clean musical boundary.
-    const pending = pendingRef.value
-    if (pending) {
-      pendingRef.value = null
-      send('engine:pending', { pending: false })
-      const wasPlaying = s.playing
-      const currentBars = s.bars
-      void boot(pending, currentBars).then(() => {
-        if (wasPlaying) {
-          const next = slotRef.value
-          if (next && !next.playing) {
-            next.engine.start()
-            if (process.env['SCORE_TEST'] === '1') next.engine.patch({ masterVolume: 0 })
-            next.playing = true
-            pushState()
-            startAnalysis()
-          }
-        }
-      })
-      return
-    }
+const loadSong = async (song: SongDefinition): Promise<void> => {
+  try {
+    await session.load(song)
     pushState()
-  })
-  pushState()
-  pushSong(song)
+    pushSong(song)
+  } catch (err: unknown) {
+    reportEngineError(err)
+  }
 }
 
 // ── Window factory ─────────────────────────────────────────────────────────────
@@ -399,7 +358,10 @@ app.on('ready', () => {
 })
 
 app.on('window-all-closed', () => {
-  teardown()
+  stopAnalysis()
+  displayTick.stop()
+  session.dispose()
+  slotRef.value = null
   if (process.platform !== 'darwin') app.quit()
 })
 
@@ -414,19 +376,15 @@ app.on('activate', () => {
 ipcMain.on('mode:selected', (_event, payload: RendererToMain['mode:selected']) => {
   // BOUNDARY — IO: boot engine on mode selection, push initial state
   if (process.env['DEBUG']) console.log('[score-studio] mode selected', payload)
-  void boot(defaultSong())
+  panicStop()
+  void loadSong(defaultSong())
 })
 
 ipcMain.on('transport:play', () => {
   const slot = slotRef.value
   if (!slot || slot.playing) return
-  // Restore master volume (may have been zeroed by panicStop to kill reverb tails)
-  if (process.env['SCORE_TEST'] === '1') {
-    slot.engine.patch({ masterVolume: 0 })
-  } else {
-    slot.engine.patch({ masterVolume: 0.72 })
-  }
-  slot.engine.start()
+  slot.engine.patch({ masterVolume: MASTER_VOLUME })
+  session.play()
   slot.playing = true
   pushState()
   startAnalysis()
@@ -504,14 +462,7 @@ ipcMain.on('engine:eval', (_event, { code }: RendererToMain['engine:eval']) => {
       send('error:report', { message: "Code must have 'export default Song(...)'" })
       return
     }
-    const slot = slotRef.value
-    if (slot?.playing) {
-      pendingRef.value = song
-      send('engine:pending', { pending: true })
-      pushSong(song)
-    } else {
-      void boot(song)
-    }
+    void loadSong(song)
   } catch (err: unknown) {
     console.error('[score-studio] eval error', err)
     const message = err instanceof Error ? err.message : String(err)

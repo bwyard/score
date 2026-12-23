@@ -16,6 +16,10 @@
     "./engine": {
       "import": "./dist/engine.js",
       "types": "./dist/engine.d.ts"
+    },
+    "./live": {
+      "import": "./dist/live.js",
+      "types": "./dist/live.d.ts"
     }
   },
   "scripts": {

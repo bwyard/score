@@ -3,16 +3,13 @@ import { writeFileSync, unlinkSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 
-// Mock the engine so tests never open a real audio context (avoids JACK dependency on CI)
-vi.mock('../src/engine.js', () => ({
-  createScoreEngine: vi.fn(() => ({
-    start:   vi.fn(),
-    stop:    vi.fn(),
-    dispose: vi.fn(),
-    bpm:     140,
-    onBar:   vi.fn(),
-  })),
+// Mock the session so tests never open a real audio context (avoids JACK dependency on CI)
+const session = vi.hoisted(() => ({
+  load:    vi.fn(() => Promise.resolve()),
+  play:    vi.fn(),
+  dispose: vi.fn(),
 }))
+vi.mock('../src/live.js', () => ({ createLiveSession: () => session }))
 
 // Helper — write a temp song file and return its path
 const writeTempSong = (content: string): string => {
@@ -112,5 +109,28 @@ describe('play command', () => {
     expect(exitSpy).toHaveBeenCalledWith(0)
     unlinkSync(path)
     exitSpy.mockRestore()
+  })
+
+  it('loads every saved edit in watch mode and survives a broken one', async () => {
+    vi.spyOn(process, 'once').mockImplementation(() => process)
+    vi.spyOn(global, 'setInterval').mockReturnValue(1 as unknown as ReturnType<typeof setInterval>)
+    vi.spyOn(console, 'log').mockImplementation(() => {})
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+    session.load.mockClear()
+
+    const songAt = (bpm: number) =>
+      `export default { _type: 'SongDefinition', bpm: ${String(bpm)}, tracks: [{}], arrangement: [] }`
+    const path = writeTempSong(songAt(120))
+    const { play } = await import('../src/commands/play.js')
+    await play([path, '--watch'])
+
+    const loadedBpms = () => (session.load.mock.calls as unknown as [{ bpm: number }][]).map(([song]) => song.bpm)
+    writeFileSync(path, songAt(125), 'utf-8')
+    await vi.waitFor(() => { expect(loadedBpms()).toEqual([120, 125]) }, 3000)
+    writeFileSync(path, 'export default {', 'utf-8')
+    await vi.waitFor(() => { expect(errors).toHaveBeenCalled() }, 3000)
+    writeFileSync(path, songAt(130), 'utf-8')
+    await vi.waitFor(() => { expect(loadedBpms()).toEqual([120, 125, 130]) }, 3000)
+    unlinkSync(path)
   })
 })
