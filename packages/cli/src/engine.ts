@@ -120,6 +120,7 @@ export const isPartDescriptor = (comp: unknown): comp is PartDescriptor => {
 const PERCUSSION_REGISTRY_TYPES = PERCUSSION_INSTRUMENT_TYPES
 const MELODIC_VOICE_TYPES        = MELODIC_VOICE_INSTRUMENT_TYPES
 const PERCUSSION_TYPES           = PERCUSSION_INSTRUMENT_TYPES
+const AMP_ADSR_TYPES: ReadonlySet<InstrumentType> = new Set(['fmsynth', 'rhodes', 'bass-303'])
 
 // ── Pitch helpers ─────────────────────────────────────────────────────────────
 
@@ -209,6 +210,36 @@ const normalizeNoteTransforms = (
   return part._mapNotesFn(part._notes as (string | number)[], ctx)
 }
 
+// Drums have no pitch, and an arp steps through its notes by itself.
+const hasPitchedSteps = (instrumentType: string): boolean =>
+  instrumentType !== 'arp' && instrumentType !== 'sample' && MELODIC_INSTRUMENT_TYPE_SET.has(instrumentType)
+
+const isRest = (value: number | string | undefined): boolean => value === undefined || value === 0
+
+/** Replace each hit of a pattern with its note, taking the notes in turn from the start of the pattern. */
+const placeNotes = (pattern: PatternInput, notes: ReadonlyArray<string | number>): PatternInput<string | number> => {
+  const noteAt = (step: number, valueAt: (step: number) => number | string | undefined): string | number => {
+    const value = valueAt(step)
+    if (value === undefined || isRest(value)) return 0
+    if (typeof value === 'string') return value
+    const hitsBefore = Array.from({ length: step }, (_, i) => valueAt(i)).filter(v => !isRest(v)).length
+    return notes[hitsBefore % notes.length] ?? value
+  }
+  return Array.isArray(pattern)
+    ? pattern.map((_, step) => noteAt(step, i => pattern[i]))
+    : (step, bar, seed) => noteAt(step, i => pattern(i, bar, seed))
+}
+
+/** Voices name their amplitude envelope differently. */
+const normalizeEnvelope = (part: PartDescriptor): CommonProps => {
+  const adsr = part._adsr
+  if (adsr === undefined) return {}
+  const type = part.instrumentType as InstrumentType
+  if (PERCUSSION_TYPES.has(type) || type === 'supersaw') return { envelope: adsr, ...adsr }
+  const key = AMP_ADSR_TYPES.has(type) ? 'ampAdsr' : 'adsr'
+  return { envelope: adsr, [key]: adsr }
+}
+
 /**
  * Convert a chain-API {@link PartDescriptor} to an {@link InstrumentDescriptor} the engine can hydrate.
  *
@@ -228,6 +259,9 @@ export const partToInstrumentDescriptor = (
 
   const resolvedPattern = normalizePatternTransforms(part, fullSongCtx)
   const resolvedNotes   = normalizeNoteTransforms(part, fullSongCtx)
+  const playedPattern   = resolvedPattern !== undefined && resolvedNotes?.length && hasPitchedSteps(part.instrumentType)
+    ? placeNotes(resolvedPattern, resolvedNotes)
+    : resolvedPattern
 
   return {
     _type:          'InstrumentDescriptor',
@@ -246,12 +280,9 @@ export const partToInstrumentDescriptor = (
     ...(part._solo        !== undefined ? { _solo:        part._solo        } : {}),
     props: {
       ...normalizeVolumeField(part.instrumentType, part._volume),
-      ...(resolvedPattern !== undefined ? { pattern:  resolvedPattern } : {}),
+      ...(playedPattern   !== undefined ? { pattern:  playedPattern   } : {}),
       ...(resolvedNotes   !== undefined ? { notes:    resolvedNotes   } : {}),
-      ...(part._adsr      !== undefined ? { envelope: part._adsr      } : {}),
-      // For percussion, also spread _adsr fields directly into props so .decay() / .pitch() etc.
-      // from the chain API reach the component factory (which reads props.decay, not props.envelope.decay).
-      ...(part._adsr !== undefined && PERCUSSION_TYPES.has(part.instrumentType as InstrumentType) ? part._adsr : {}),
+      ...normalizeEnvelope(part),
       ...(part._effects   !== undefined ? { effects:  part._effects   } : {}),
       ...(part._swing     !== undefined ? { swing:    part._swing     } : {}),
       ...(part._humanize  !== undefined ? { humanize: part._humanize  } : {}),
@@ -331,8 +362,7 @@ const computeNoteDur = (instrumentType: InstrumentType, props: CommonProps): num
   if (dur !== undefined) return dur
 
   // bass-303 and FM-family use ampAdsr; subtractive-family uses adsr
-  const adsrKey = (instrumentType === 'fmsynth' || instrumentType === 'rhodes' || instrumentType === 'bass-303')
-    ? 'ampAdsr' : 'adsr'
+  const adsrKey = AMP_ADSR_TYPES.has(instrumentType) ? 'ampAdsr' : 'adsr'
   const adsr = (props[adsrKey] as { attack?: number; decay?: number; release?: number } | undefined) ?? {}
 
   const defaultsByType: Record<string, { attack: number; decay: number; release: number }> = {
@@ -679,8 +709,7 @@ const dispatchSynth = (
 ): void => {
   const props = comp.props as CommonProps
 
-  const rawPattern = (props.pattern ?? props.sequence ?? DEFAULT_SYNTH_PATTERN) as PatternInput
-  const pattern = (Array.isArray(rawPattern) ? rawPattern : DEFAULT_SYNTH_PATTERN) as (number | string)[]
+  const pattern = (props.pattern ?? props.sequence ?? DEFAULT_SYNTH_PATTERN) as PatternInput<number | string>
 
   const synthComponent = (INSTRUMENT_REGISTRY['synth'].factory as unknown as (ctx: Context, props: CommonProps) => GenericSynthComponent)(ctx, props)
   synthComponent.connect(dest)
@@ -704,8 +733,7 @@ const dispatchMelodicVoice = (
 ): void => {
   const props = comp.props as CommonProps
 
-  const rawPattern = (props.pattern ?? props.notes ?? DEFAULT_SYNTH_PATTERN) as PatternInput
-  const pattern = (Array.isArray(rawPattern) ? rawPattern : DEFAULT_SYNTH_PATTERN) as (number | string)[]
+  const pattern = (props.pattern ?? props.notes ?? DEFAULT_SYNTH_PATTERN) as PatternInput<number | string>
   const noteDur = computeNoteDur(instrumentType, props)
 
   const factory = INSTRUMENT_REGISTRY[instrumentType].factory as unknown as (
