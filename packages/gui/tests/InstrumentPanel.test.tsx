@@ -68,8 +68,8 @@ describe('InstrumentPanel — rendering', () => {
     expect(screen.getByRole('slider', { name: /decay/i })).toBeInTheDocument()
   })
 
-  it('renders Cutoff and Resonance sliders for bass303 type', () => {
-    setup({ instrumentType: 'bass303', trackName: 'Bass303' })
+  it('renders Cutoff and Resonance sliders for bass-303 type', () => {
+    setup({ instrumentType: 'bass-303', trackName: 'Bass303' })
     expect(screen.getByRole('slider', { name: /cutoff/i })).toBeInTheDocument()
     expect(screen.getByRole('slider', { name: /resonance/i })).toBeInTheDocument()
   })
@@ -137,7 +137,7 @@ describe('InstrumentPanel — interactions', () => {
 
   it('calls onChange with method "cutoff" when Cutoff slider changes for bass303', () => {
     const onChange = vi.fn()
-    setup({ instrumentType: 'bass303', trackName: 'Bass303', onChange })
+    setup({ instrumentType: 'bass-303', trackName: 'Bass303', onChange })
     const slider = screen.getByRole('slider', { name: /cutoff/i })
     fireEvent.change(slider, { target: { value: '800' } })
     expect(onChange).toHaveBeenCalledWith('cutoff', 800)
@@ -153,8 +153,8 @@ describe('InstrumentPanel — accessibility', () => {
     expect(results).toHaveNoViolations()
   })
 
-  it('has no axe violations for bass303 type', async () => {
-    const { container } = setup({ instrumentType: 'bass303', trackName: 'Bass303' })
+  it('has no axe violations for bass-303 type', async () => {
+    const { container } = setup({ instrumentType: 'bass-303', trackName: 'Bass303' })
     const results = await axe(container)
     expect(results).toHaveNoViolations()
   })

@@ -76,7 +76,7 @@ const makeSubSynth = (base: ChainablePart): SubSynthPart => ({
 export const SubSynth = (pitch?: string): SubSynthPart =>
   makeSubSynth(
     createPart({
-      instrumentType: 'sub-synth',
+      instrumentType: 'subsynth',
       props: {},
       ...( pitch !== undefined ? { _notes: [pitch] } : {}),
     }, makeSubSynth),
@@ -129,7 +129,7 @@ const makeFMSynth = (base: ChainablePart): FMSynthPart => ({
 export const FMSynth = (pitch?: string): FMSynthPart =>
   makeFMSynth(
     createPart({
-      instrumentType: 'fm-synth',
+      instrumentType: 'fmsynth',
       props: {},
       ...( pitch !== undefined ? { _notes: [pitch] } : {}),
     }, makeFMSynth),

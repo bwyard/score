@@ -21,9 +21,10 @@ const DRUMS: Section = {
     { name: 'Kick909()',        desc: '909 click kick — .volume() .decay()' },
     { name: 'KickHardstyle()',  desc: 'reverse-bass + tanh distortion' },
     { name: 'KickHardcore()',   desc: 'hard-clip gabber, 160–200 BPM' },
-    { name: 'Snare()',          desc: '.volume() .decay() .tone()' },
+    { name: 'Snare()',          desc: '.volume() .decay()' },
     { name: 'Snare909()',       desc: '909 tone+noise snare' },
     { name: 'Clap909()',        desc: '4-layer staggered noise burst' },
+    { name: 'Cowbell808()',     desc: 'TR-808 cowbell — metallic bell, two square oscs' },
     { name: 'HiHat()',          desc: 'euclidean hits arg, or .pattern([…])' },
     { name: 'Hihat808()',       desc: '6 detuned square oscs, closed' },
     { name: 'HihatOpen808()',   desc: 'same as 808 with longer decay' },
@@ -145,6 +146,7 @@ const INSERT_SNIPPETS: Record<string, string> = {
   'Snare()':          'Snare909().volume(0.75)',
   'Snare909()':       'Snare909().volume(0.75)',
   'Clap909()':        'Clap909().volume(0.8)',
+  'Cowbell808()':     'Cowbell808().pattern([0,0,0,0, 0,0,0,0, 0,0,1,0, 0,0,0,0]).decay(0.4).volume(0.5)',
   'HiHat()':          'Hihat808(8).volume(0.5)',
   'Hihat808()':       'Hihat808(8).volume(0.5)',
   'HihatOpen808()':   'HihatOpen808().pattern([0,0,0,0, 0,0,0,0, 0,0,0,0, 1,0,0,0]).volume(0.6)',
@@ -263,7 +265,7 @@ const styles = {
   headerImport: {
     fontFamily: "'JetBrains Mono', monospace",
     fontSize:   '0.6rem',
-    color:      '#3a5a7a',
+    color:      '#7090c0',
   },
   scroll: {
     flex:       1,
@@ -277,7 +279,7 @@ const styles = {
   sectionTitle: {
     fontFamily:    "'JetBrains Mono', monospace",
     fontSize:      '0.58rem',
-    color:         '#3a3a46',
+    color:         '#808090',
     letterSpacing: '0.12em',
     textTransform: 'uppercase' as const,
     padding:       '2px 8px',
@@ -313,7 +315,7 @@ const styles = {
   desc: {
     fontFamily: "'JetBrains Mono', monospace",
     fontSize:   '0.62rem',
-    color:      '#4a5a6a',
+    color:      '#808090',
     overflow:   'hidden' as const,
     whiteSpace: 'nowrap' as const,
     textOverflow: 'ellipsis' as const,
