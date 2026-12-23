@@ -21,6 +21,10 @@ const CHAIN_FIELDS: Readonly<Record<string, string>> = {
   degrade:  '_degrade',
 }
 
+/** `gain` is how loud the instrument is, `volume` how loud its track is, so a part with both has their product. */
+const bothLevels = ({ gain, volume }: Props): Partial<PartDescriptor> =>
+  typeof gain === 'number' && typeof volume === 'number' ? { _volume: gain * volume } : {}
+
 /**
  * Turn an instrument's props object into part fields, so
  * `Kick({ pattern, volume: 0.9 })` and `Kick().volume(0.9)` build the same kind of part.
@@ -35,6 +39,7 @@ export const fromProps = (props: object): Partial<PartDescriptor> => {
       const field = CHAIN_FIELDS[key]
       return field === undefined ? [] : [[field, value]]
     })),
+    ...bothLevels(props as Props),
     props: Object.fromEntries(given.filter(([key]) => !(key in CHAIN_FIELDS))),
   }
 }

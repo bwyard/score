@@ -24,7 +24,7 @@ const kick = Kick({
 // Continuous sine tone — try changing note and vibratoDepth live
 
 const theremin = Theremin({
-  note: 'B4',         // 440 Hz — try 'E4', 'D4', 'C5'
+  note: 'B4',         // 494 Hz — try 'E4', 'D4', 'C5'
   vibratoRate: 5,     // Hz — wobble speed
   vibratoDepth: 8,    // Hz — wobble width, 0 = no vibrato
   gain: 0.35,
