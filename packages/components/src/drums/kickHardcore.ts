@@ -80,9 +80,8 @@ const WAVESHAPER_RESOLUTION = 256
  */
 const buildHardClipCurve = (drive: number, resolution = WAVESHAPER_RESOLUTION): Float32Array => {
   const curve = new Float32Array(resolution)
-  const half  = resolution / 2
   for (let i = 0; i < resolution; i++) {
-    const x = (i - half) / half
+    const x = (i * 2) / (resolution - 1) - 1
     curve[i] = Math.min(1, Math.max(-1, drive * x))
   }
   return curve

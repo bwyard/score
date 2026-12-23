@@ -33,7 +33,7 @@ const makeSoftCurve = (amount: number): Float32Array => {
   const curve = new Float32Array(samples)
   const k = amount * 100
   for (let i = 0; i < samples; i++) {
-    const x = (i * 2) / samples - 1
+    const x = (i * 2) / (samples - 1) - 1
     curve[i] = ((1 + k) * x) / (1 + k * Math.abs(x))
   }
   return curve
@@ -44,7 +44,7 @@ const makeHardCurve = (amount: number): Float32Array => {
   const curve = new Float32Array(samples)
   const threshold = 1 - amount * 0.9
   for (let i = 0; i < samples; i++) {
-    const x = (i * 2) / samples - 1
+    const x = (i * 2) / (samples - 1) - 1
     curve[i] = Math.max(-threshold, Math.min(threshold, x)) / threshold
   }
   return curve
@@ -55,7 +55,7 @@ const makeFoldbackCurve = (amount: number): Float32Array => {
   const curve = new Float32Array(samples)
   const threshold = 1 - amount * 0.8
   for (let i = 0; i < samples; i++) {
-    const x = (i * 2) / samples - 1
+    const x = (i * 2) / (samples - 1) - 1
     if (Math.abs(x) > threshold) {
       curve[i] = Math.abs(Math.abs((x - threshold) % (threshold * 4)) - threshold * 2) - threshold
     } else {

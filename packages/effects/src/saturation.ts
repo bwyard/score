@@ -27,7 +27,7 @@ const makeTanhCurve = (drive: number): Float32Array => {
   const samples = 256
   const curve = new Float32Array(samples)
   for (let i = 0; i < samples; i++) {
-    const x = (i * 2) / samples - 1
+    const x = (i * 2) / (samples - 1) - 1
     curve[i] = Math.tanh(x * (1 + drive * 4))
   }
   return curve
