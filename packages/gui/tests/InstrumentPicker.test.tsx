@@ -25,9 +25,18 @@ const setup = (overrides: Partial<InstrumentPickerProps> = {}) => {
 describe('InstrumentPicker — rendering', () => {
   it('renders drum instrument buttons', () => {
     setup()
-    expect(screen.getByRole('button', { name: /kick/i })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /snare/i })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /hi.?hat/i })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Kick 808' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Kick 909' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Kick Hardstyle' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Kick Hardcore' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Kick' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Snare 909' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Snare' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Clap 909' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Hi-Hat 808' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Open Hat 808' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Hi-Hat' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Cowbell 808' })).toBeInTheDocument()
   })
 
   it('renders bass and synth instrument buttons', () => {

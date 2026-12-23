@@ -49,9 +49,9 @@ describe('melodic factories return ChainablePart', () => {
     expect(s._notes).toEqual(['C3'])
   })
 
-  it('SubSynth returns sub-synth descriptor with unison/detune extras', () => {
+  it('SubSynth returns subsynth descriptor with unison/detune extras', () => {
     const s = SubSynth('C2')
-    expect(s.instrumentType).toBe('sub-synth')
+    expect(s.instrumentType).toBe('subsynth')
     expect(s._notes).toEqual(['C2'])
     expect(typeof s.unison).toBe('function')
     expect(typeof s.detune).toBe('function')
