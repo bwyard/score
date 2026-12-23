@@ -80,8 +80,8 @@ export const createLiveSession = (options: LiveSessionOptions = {}): LiveSession
     engine.dispose()
   }
 
-  const retire = (engine: ScoreEngine): void => {
-    engine.stop()
+  const retire = (engine: ScoreEngine, at?: number): void => {
+    engine.stop(at)
     ringing.set(engine, setTimeout(() => { release(engine) }, tailMs))
   }
 
@@ -93,19 +93,19 @@ export const createLiveSession = (options: LiveSessionOptions = {}): LiveSession
     options.onPending?.(prepared !== null)
   }
 
-  const adopt = ({ engine, song }: Prepared): void => {
+  const adopt = ({ engine, song }: Prepared, at?: number): void => {
     const previous = state.current
     state.current = engine
     engine.onBar(({ time, bar }) => {
       const next = state.waiting
       if (next === null || state.current !== engine) return
       state.waiting = null
-      adopt(next)
+      adopt(next, time)
       next.engine.start({ time, bar })
       options.onPending?.(false)
     })
     options.onEngine?.(engine, song)
-    if (previous) retire(previous)
+    if (previous) retire(previous, at)
   }
 
   const stop = (): void => {

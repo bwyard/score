@@ -14,6 +14,7 @@ const setup = (buildMs: Readonly<Record<string, number>> = {}) => {
   const hits: Hit[] = []
   const disposed: string[] = []
   const pending: boolean[] = []
+  const stops: (number | undefined)[] = []
 
   const createEngine = async (song: SongDefinition): Promise<ScoreEngine> => {
     const name = String(song.seed)
@@ -25,7 +26,7 @@ const setup = (buildMs: Readonly<Record<string, number>> = {}) => {
     })
     return {
       start: from => { if (from) transport.seek(from.bar); transport.play(from?.time) },
-      stop: () => { transport.stop() },
+      stop: at => { stops.push(at); transport.stop() },
       dispose: () => { disposed.push(name); transport.dispose() },
       onBar: callback => { transport.onBar(callback) },
     } as ScoreEngine
@@ -48,7 +49,7 @@ const setup = (buildMs: Readonly<Record<string, number>> = {}) => {
     await run(0.05)
     return loading
   }
-  return { session, hits, disposed, pending, context, run, load }
+  return { session, hits, disposed, pending, stops, context, run, load }
 }
 
 describe('createLiveSession', () => {
@@ -120,6 +121,15 @@ describe('createLiveSession', () => {
     expect(disposed).toEqual([])
     await run(9)
     expect(disposed).toEqual(['1'])
+  })
+
+  it('stops the replaced song at the time the new one starts', async () => {
+    const { session, hits, stops, run, load } = setup()
+    await load(1)
+    session.play()
+    await load(2)
+    await run(4)
+    expect(stops).toEqual([hits.find(({ song }) => song === '2')?.time])
   })
 
   it('reports when an edit is waiting and when it lands', async () => {

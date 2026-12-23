@@ -590,7 +590,11 @@ export type ScoreEngine = {
    *   Defaults to now, at bar 0.
    */
   readonly start:     (from?: { readonly time: number; readonly bar: number }) => void
-  readonly stop:      () => void
+  /**
+   * Schedule no more steps.
+   * @param at - Audio time at which sustained voices go quiet. Defaults to now.
+   */
+  readonly stop:      (at?: number) => void
   readonly dispose:   () => void
   readonly bpm:       number
   /** Current bar count (absolute, resets on stop). */
@@ -1105,9 +1109,9 @@ export const createScoreEngine = async (
       transport.play(from?.time)
       drones.forEach(drone => { drone.setGain(1, from?.time) })
     },
-    stop:      () => {
+    stop:      (at) => {
       transport.stop()
-      drones.forEach(drone => { drone.setGain(0) })
+      drones.forEach(drone => { drone.setGain(0, at) })
     },
     dispose:   () => {
       transport.dispose()
