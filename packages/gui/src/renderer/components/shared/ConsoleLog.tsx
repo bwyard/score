@@ -109,7 +109,7 @@ const styles = {
     gap:        '1px',
   },
   empty: {
-    color:   '#2a2a36',
+    color:   '#808090',
     padding: '0.25rem 0',
   },
   row: {
@@ -125,7 +125,7 @@ const styles = {
   },
   timestamp: {
     flexShrink: 0,
-    color:      '#3a3a46',
+    color:      '#808090',
     fontSize:   '0.65rem',
     fontVariantNumeric: 'tabular-nums',
   },

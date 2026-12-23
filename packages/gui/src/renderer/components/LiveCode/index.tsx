@@ -19,9 +19,10 @@ import { EvalStatus }                       from '../status/index.js'
 import type { EvalStatusKind }             from '../status/EvalStatus.js'
 import { BarCounter }                       from '../status/index.js'
 import { PendingSwapBadge }                 from '../status/index.js'
-import { patchBpm, patchTrackPattern, insertTrackPattern, patchTrackVolume, patchTrackNote, patchChainMethod, parseTrackChainParams, parseTrackModel, patchInstrumentModel, patchMute, parseMuteState, patchAddInstrument, uniqueVarName } from '../../lib/codePatcher.js'
+import { patchBpm, patchTrackPattern, insertTrackPattern, patchTrackVolume, patchTrackNote, patchChainMethod, parseTrackChainParams, parseTrackModel, patchInstrumentModel, patchMute, parseMuteState, patchSolo, parseSoloState, patchAddInstrument, uniqueVarName } from '../../lib/codePatcher.js'
 import { InstrumentPanel } from '../shared/InstrumentPanel.js'
 import { InstrumentPicker } from '../shared/InstrumentPicker.js'
+import { instrumentSnippet, instrumentVarName } from '../../lib/instrumentCatalogue.js'
 import type { PianoRollNote }              from '../visualizer/PianoRoll.js'
 import type { PanelLayoutMap }            from '../../../main/ipc-types.js'
 
@@ -252,7 +253,7 @@ export const LiveCode = ({ hardware, onHome }: Props) => {
   useEffect(() => {
     const unsub = window.scoreBridge.on('song:update', ({ tracks: t }) => {
       setTracks(t)
-      setStripStates(prev => t.map((track, i) => prev[i] ?? { volume: track.volume ?? 1, muted: parseMuteState(codeRef.current, i), soloed: false, pan: 0 }))
+      setStripStates(prev => t.map((track, i) => prev[i] ?? { volume: track.volume ?? 1, muted: parseMuteState(codeRef.current, i), soloed: parseSoloState(codeRef.current, i), pan: parseTrackChainParams(codeRef.current, i)['pan'] ?? 0 }))
       setEvalStatus('ok')
       setEvalTimestamp(Date.now())
       // Auto-play after eval when the user clicked play (not standalone Eval btn)
@@ -399,11 +400,12 @@ export const LiveCode = ({ hardware, onHome }: Props) => {
   }, [stripStates])
 
   const onMixerSolo = useCallback((index: number): void => {
-    const solo = !(stripStates[index]?.soloed ?? false)
-    // Toggle solo on clicked track; clear solo on all others
-    setStripStates(prev => prev.map((s, i) => ({ ...s, soloed: i === index ? solo : false })))
-    window.scoreBridge.send('engine:patch', { tracks: [{ index, solo }] })
-    setCode(prev => patchChainMethod(prev, index, 'solo', solo ? 1 : 0))
+    const soloIndex = (stripStates[index]?.soloed ?? false) ? null : index
+    setStripStates(prev => prev.map((strip, i) => ({ ...strip, soloed: i === soloIndex })))
+    window.scoreBridge.send('engine:patch', {
+      tracks: stripStates.map((_, i) => ({ index: i, solo: i === soloIndex })),
+    })
+    setCode(prev => patchSolo(prev, stripStates.length, soloIndex))
   }, [stripStates])
 
   const onMixerPan = useCallback((index: number, pan: number): void => {
@@ -513,27 +515,10 @@ export const LiveCode = ({ hardware, onHome }: Props) => {
 
   const onAddTrack = useCallback((instrumentType: string): void => {
     setAddTrackOpen(false)
-    // Default snippets per instrument type
-    const DEFAULTS: Record<string, string> = {
-      kick808:  'Kick808(4).decay(0.7).volume(0.8)',
-      kick909:  'Kick909(4).decay(0.6).volume(0.8)',
-      kick:     'Kick(4).volume(0.8)',
-      snare909: 'Snare909(2).decay(0.2).volume(0.6)',
-      snare:    'Snare(2).volume(0.6)',
-      hihat808: 'Hihat808(8).decay(0.08).volume(0.3)',
-      hihat:    'HiHat(8).volume(0.3)',
-      bass303:  "Bass303('A2').cutoff(600).resonance(0.4).volume(0.6)",
-      synth:    "Synth('C3').attack(0.01).release(0.4).volume(0.6)",
-      subsynth: "SubSynth('C3').filter(1200).volume(0.6)",
-      fmsynth:  "FMSynth('C3').attack(0.01).release(0.4).volume(0.6)",
-      pad:      "Pad('A3').attack(0.3).reverb(0.3).volume(0.5)",
-      pluck:    "Pluck('C3').volume(0.6)",
-    }
-    const snippet = DEFAULTS[instrumentType] ?? `Synth('C3').volume(0.6)`
-    // Derive a base var name from the type (kick808→kick, bass303→bass, etc.)
-    const base = instrumentType.replace(/\d+$/, '').replace(/[^a-z]/g, '')
+    const snippet = instrumentSnippet(instrumentType)
+    if (snippet === undefined) return
     setCode(prev => {
-      const varName = uniqueVarName(prev, base)
+      const varName = uniqueVarName(prev, instrumentVarName(instrumentType))
       return patchAddInstrument(prev, varName, snippet)
     })
     // Re-eval after insert
@@ -1032,7 +1017,7 @@ const styles = {
     alignItems: 'flex-start',
   },
   mixerEmpty: {
-    color:      '#3a3a46',
+    color:      '#808090',
     fontSize:   '0.75rem',
     fontFamily: "'JetBrains Mono', monospace",
     padding:    '8px',

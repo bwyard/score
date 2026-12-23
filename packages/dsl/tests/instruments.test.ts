@@ -63,9 +63,9 @@ describe('melodic factories return ChainablePart', () => {
     expect((s.props).detune).toBe(12)
   })
 
-  it('FMSynth returns fm-synth descriptor with ratio/modIndex/feedback extras', () => {
+  it('FMSynth returns fmsynth descriptor with ratio/modIndex/feedback extras', () => {
     const s = FMSynth('A3')
-    expect(s.instrumentType).toBe('fm-synth')
+    expect(s.instrumentType).toBe('fmsynth')
     expect(typeof s.ratio).toBe('function')
     expect(typeof s.modIndex).toBe('function')
     expect(typeof s.feedback).toBe('function')

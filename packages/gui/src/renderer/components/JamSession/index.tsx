@@ -102,7 +102,7 @@ const styles = {
   },
   placeholder:     { display: 'flex', flexDirection: 'column' as const, alignItems: 'center', gap: '0.6rem', color: '#2e2e36' },
   placeholderIcon: { fontFamily: 'monospace', fontSize: '2rem', color: '#2a4a6a' },
-  sub:             { fontFamily: 'system-ui, sans-serif', fontSize: '0.7rem', color: '#2a2a32', letterSpacing: '0.06em' },
+  sub:             { fontFamily: 'system-ui, sans-serif', fontSize: '0.7rem', color: '#808090', letterSpacing: '0.06em' },
   statusBadge: {
     fontFamily:    'system-ui, sans-serif',
     fontSize:      '0.6rem',
@@ -112,7 +112,7 @@ const styles = {
     borderRadius:  '2px',
   },
   statusBadgeOn:  { background: '#0e2a1a', color: '#4adf8f', border: '1px solid #1a5a30' },
-  statusBadgeOff: { background: '#111113', color: '#3e3e46', border: '1px solid #1e1e22' },
+  statusBadgeOff: { background: '#111113', color: '#808090', border: '1px solid #1e1e22' },
   connectBtn: {
     fontFamily:    'system-ui, sans-serif',
     fontSize:      '0.75rem',

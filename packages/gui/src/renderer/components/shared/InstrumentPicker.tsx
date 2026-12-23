@@ -3,11 +3,11 @@
 // Renders a grid of instrument type buttons grouped by category.
 // Clicking a button fires onPick(instrumentType). Escape or close button fires onClose().
 //
-// Catalogue is defined here as a UI concern (labels + grouping).
-// Types must match INSTRUMENT_REGISTRY keys in @score/instruments exactly.
 // No audio, no IPC — pure props in, callbacks out.
 
 import React, { useEffect, useRef } from 'react'
+import { INSTRUMENT_GROUPS } from '../../lib/instrumentCatalogue.js'
+import type { InstrumentEntry } from '../../lib/instrumentCatalogue.js'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -18,48 +18,6 @@ export type InstrumentPickerProps = {
   /** Called when the picker should be dismissed (Escape key or close button). */
   readonly onClose: () => void
 }
-
-// ── Instrument catalogue ──────────────────────────────────────────────────────
-// Labels are DJ-friendly names. Types must exactly match INSTRUMENT_REGISTRY keys.
-
-type InstrumentEntry = { readonly label: string; readonly type: string }
-
-const DRUMS: readonly InstrumentEntry[] = [
-  { label: 'Kick 808',      type: 'kick808'       },
-  { label: 'Kick 909',      type: 'kick909'       },
-  { label: 'Kick Hardstyle',type: 'kickHardstyle'  },
-  { label: 'Kick Hardcore', type: 'kickHardcore'   },
-  { label: 'Kick',          type: 'kick'           },
-  { label: 'Snare 909',     type: 'snare909'       },
-  { label: 'Snare',         type: 'snare'          },
-  { label: 'Clap 909',      type: 'clap909'        },
-  { label: 'Hi-Hat 808',    type: 'hihat808'       },
-  { label: 'Open Hat 808',  type: 'hihatopen808'   },
-  { label: 'Hi-Hat',        type: 'hihat'          },
-  { label: 'Cowbell 808',   type: 'cowbell808'     },
-]
-
-const BASS: readonly InstrumentEntry[] = [
-  { label: 'Bass 303',      type: 'bass-303'       },
-  { label: 'Wobble Bass',   type: 'wobble'         },
-  { label: 'Sub Synth',     type: 'subsynth'       },
-]
-
-const SYNTHS: readonly InstrumentEntry[] = [
-  { label: 'Supersaw',      type: 'supersaw'       },
-  { label: 'Pad',           type: 'pad'            },
-  { label: 'FM Synth',      type: 'fmsynth'        },
-  { label: 'Rhodes',        type: 'rhodes'         },
-  { label: 'Pluck',         type: 'pluck'          },
-  { label: 'Synth',         type: 'synth'          },
-]
-
-const OTHER: readonly InstrumentEntry[] = [
-  { label: 'Arp',           type: 'arp'            },
-  { label: 'Theremin',      type: 'theremin'       },
-  { label: 'Sax',           type: 'sax'            },
-  { label: 'Sample',        type: 'sample'         },
-]
 
 // ── Styles ────────────────────────────────────────────────────────────────────
 
@@ -175,25 +133,12 @@ export const InstrumentPicker = (props: InstrumentPickerProps): React.JSX.Elemen
           <button style={styles.closeBtn} aria-label="Close" onClick={onClose}>✕</button>
         </div>
 
-        <div style={styles.section}>
-          <div style={styles.sectionLabel}>Drums</div>
-          {renderGroup(DRUMS)}
-        </div>
-
-        <div style={styles.section}>
-          <div style={styles.sectionLabel}>Bass</div>
-          {renderGroup(BASS)}
-        </div>
-
-        <div style={styles.section}>
-          <div style={styles.sectionLabel}>Synths</div>
-          {renderGroup(SYNTHS)}
-        </div>
-
-        <div style={styles.section}>
-          <div style={styles.sectionLabel}>Other</div>
-          {renderGroup(OTHER)}
-        </div>
+        {INSTRUMENT_GROUPS.map(({ title, instruments }) => (
+          <div key={title} style={styles.section}>
+            <div style={styles.sectionLabel}>{title}</div>
+            {renderGroup(instruments)}
+          </div>
+        ))}
 
       </div>
     </div>

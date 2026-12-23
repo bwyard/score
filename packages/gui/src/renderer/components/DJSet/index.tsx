@@ -155,13 +155,13 @@ const styles = {
   codePanelTitle: {
     fontFamily:  "'JetBrains Mono', 'Fira Code', monospace",
     fontSize:    '0.7rem',
-    color:       '#4a4a52',
+    color:       '#808090',
     letterSpacing: '0.04em',
   },
   codeToggleBtn: {
     background:  'none',
     border:      'none',
-    color:       '#3e3e46',
+    color:       '#808090',
     fontSize:    '0.65rem',
     cursor:      'pointer',
     padding:     '0.1rem 0.25rem',
@@ -189,7 +189,7 @@ const styles = {
     border:      '1px solid #1e1e22',
     borderLeft:  'none',
     borderRadius: '0 3px 3px 0',
-    color:       '#3e3e46',
+    color:       '#808090',
     fontFamily:  'monospace',
     fontSize:    '0.7rem',
     padding:     '0.4rem 0.25rem',
@@ -226,7 +226,7 @@ const styles = {
   deckSub: {
     fontFamily:    'system-ui, sans-serif',
     fontSize:      '0.65rem',
-    color:         '#3e3e46',
+    color:         '#808090',
     letterSpacing: '0.08em',
   },
   centreStrip: {
@@ -277,7 +277,7 @@ const styles = {
   libraryLabel: {
     fontFamily:    'system-ui, sans-serif',
     fontSize:      '0.65rem',
-    color:         '#4a4a52',
+    color:         '#808090',
     letterSpacing: '0.1em',
     textTransform: 'uppercase' as const,
   },
@@ -285,6 +285,6 @@ const styles = {
   // Shared placeholders
   placeholder:     { display: 'flex', flexDirection: 'column' as const, alignItems: 'center', justifyContent: 'center', flex: 1, gap: '0.4rem' },
   placeholderIcon: { fontFamily: 'monospace', fontSize: '1.8rem', color: '#1e2e3e', lineHeight: 1 },
-  placeholderText: { fontFamily: 'system-ui, sans-serif', fontSize: '0.7rem', color: '#2a2a32' },
-  sub:             { fontFamily: 'system-ui, sans-serif', fontSize: '0.65rem', color: '#2a2a32', letterSpacing: '0.06em' },
+  placeholderText: { fontFamily: 'system-ui, sans-serif', fontSize: '0.7rem', color: '#808090' },
+  sub:             { fontFamily: 'system-ui, sans-serif', fontSize: '0.65rem', color: '#808090', letterSpacing: '0.06em' },
 } as const

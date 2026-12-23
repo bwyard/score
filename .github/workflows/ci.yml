@@ -47,5 +47,12 @@ jobs:
       - name: Allow the Electron sandbox on Ubuntu 24.04
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
+      # The Linux build of node-web-audio-api only plays through JACK, and the runner has no sound card.
+      - name: Start a virtual audio device
+        run: |
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y jackd2
+          jackd --no-realtime -d dummy --rate 44100 --period 512 > "$RUNNER_TEMP/jackd.log" 2>&1 &
+          jack_wait --wait --timeout 20
+
       - name: E2e tests (Electron via Xvfb)
         run: xvfb-run --auto-servernum --server-args="-screen 0 1280x720x24" pnpm --filter @score/gui test:e2e

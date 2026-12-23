@@ -129,7 +129,7 @@ const makeFMSynth = (base: ChainablePart): FMSynthPart => ({
 export const FMSynth = (pitch?: string): FMSynthPart =>
   makeFMSynth(
     createPart({
-      instrumentType: 'fm-synth',
+      instrumentType: 'fmsynth',
       props: {},
       ...( pitch !== undefined ? { _notes: [pitch] } : {}),
     }, makeFMSynth),

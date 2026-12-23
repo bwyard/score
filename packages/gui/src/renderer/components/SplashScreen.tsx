@@ -276,7 +276,7 @@ const styles = {
   },
   startButtonDisabled: {
     background: '#111113',
-    color:      '#3e3e46',
+    color:      '#808090',
     border:     '1px solid #1e1e22',
     cursor:     'not-allowed',
   },
