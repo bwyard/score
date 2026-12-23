@@ -23,7 +23,7 @@ const relativeTime = (timestamp: number): string => {
 // ── Dot colors per status ──────────────────────────────────────────────────────
 
 const DOT_COLOR: Record<EvalStatusKind, string> = {
-  idle:    '#3a3a46',
+  idle:    '#808090',
   ok:      '#22cc66',
   error:   '#ff4444',
   pending: '#ffcc00',

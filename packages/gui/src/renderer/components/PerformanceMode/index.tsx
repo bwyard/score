@@ -63,7 +63,7 @@ const styles = {
   homeBtn: {
     background:    'none',
     border:        '1px solid #1e1e22',
-    color:         '#3a3a46',
+    color:         '#808090',
     fontSize:      '0.65rem',
     fontFamily:    'system-ui, sans-serif',
     letterSpacing: '0.06em',
@@ -75,7 +75,7 @@ const styles = {
     fontSize:      '0.6rem',
     fontFamily:    "'JetBrains Mono', monospace",
     letterSpacing: '0.1em',
-    color:         '#2a3a52',
+    color:         '#808090',
     textTransform: 'uppercase' as const,
   },
   tabHint: {

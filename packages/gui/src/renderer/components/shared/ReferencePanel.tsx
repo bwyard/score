@@ -265,7 +265,7 @@ const styles = {
   headerImport: {
     fontFamily: "'JetBrains Mono', monospace",
     fontSize:   '0.6rem',
-    color:      '#3a5a7a',
+    color:      '#7090c0',
   },
   scroll: {
     flex:       1,
@@ -279,7 +279,7 @@ const styles = {
   sectionTitle: {
     fontFamily:    "'JetBrains Mono', monospace",
     fontSize:      '0.58rem',
-    color:         '#3a3a46',
+    color:         '#808090',
     letterSpacing: '0.12em',
     textTransform: 'uppercase' as const,
     padding:       '2px 8px',
@@ -315,7 +315,7 @@ const styles = {
   desc: {
     fontFamily: "'JetBrains Mono', monospace",
     fontSize:   '0.62rem',
-    color:      '#4a5a6a',
+    color:      '#808090',
     overflow:   'hidden' as const,
     whiteSpace: 'nowrap' as const,
     textOverflow: 'ellipsis' as const,

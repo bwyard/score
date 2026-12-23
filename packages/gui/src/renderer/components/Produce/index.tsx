@@ -112,7 +112,7 @@ const styles = {
   trackLaneMute: {
     fontFamily:  'system-ui, sans-serif',
     fontSize:    '0.55rem',
-    color:       '#3e3e46',
+    color:       '#808090',
     letterSpacing: '0.1em',
     padding:     '0.1rem 0.25rem',
     border:      '1px solid #1e1e22',
@@ -132,7 +132,7 @@ const styles = {
   timelineRulerLabel: {
     fontFamily:         "'JetBrains Mono', 'Fira Code', monospace",
     fontSize:           '0.6rem',
-    color:              '#3e3e46',
+    color:              '#808090',
     fontVariantNumeric: 'tabular-nums',
     letterSpacing:      '0.08em',
   },
@@ -144,7 +144,7 @@ const styles = {
   },
   placeholder:     { display: 'flex', flexDirection: 'column' as const, alignItems: 'center', gap: '0.5rem', color: '#2e2e36' },
   placeholderIcon: { fontFamily: 'monospace', fontSize: '2rem', color: '#2a4a6a' },
-  sub:             { fontFamily: 'system-ui, sans-serif', fontSize: '0.7rem', color: '#2a2a32', letterSpacing: '0.06em' },
+  sub:             { fontFamily: 'system-ui, sans-serif', fontSize: '0.7rem', color: '#808090', letterSpacing: '0.06em' },
 } as const
 
 const TRACK_COLORS = ['#3a7a5a', '#3a5a8a', '#6a4a8a', '#8a6a3a', '#8a3a4a']
