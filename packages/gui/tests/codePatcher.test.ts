@@ -8,6 +8,8 @@ import {
   patchAddInstrument,
   patchMute,
   parseMuteState,
+  patchSolo,
+  parseSoloState,
   patchInstrumentModel,
   uniqueVarName,
 } from '../src/renderer/lib/codePatcher.js'
@@ -422,5 +424,29 @@ describe('patchInstrumentModel', () => {
   it('preserves all chain methods after the model name', () => {
     const result = patchInstrumentModel(MODEL_CODE, 0, 'Kick909')
     expect(result).toContain('.pattern([1, 0, 0, 0]).volume(0.9)')
+  })
+})
+
+// ── patchSolo ─────────────────────────────────────────────────────────────────
+
+const SOLO_CODE = `const kick  = Kick808(4).volume(0.8)
+const snare = Snare909(2).volume(0.6)
+const hat   = Hihat808(8).volume(0.3)
+
+export default Song({ bpm: 128, tracks: [kick, snare, hat] })`
+
+const soloStates = (code: string): readonly boolean[] => [0, 1, 2].map(i => parseSoloState(code, i))
+
+describe('patchSolo', () => {
+  it('solos one track', () => {
+    expect(soloStates(patchSolo(SOLO_CODE, 3, 1))).toEqual([false, true, false])
+  })
+
+  it('moves solo to another track', () => {
+    expect(soloStates(patchSolo(patchSolo(SOLO_CODE, 3, 0), 3, 2))).toEqual([false, false, true])
+  })
+
+  it('restores the original code when solo is cleared', () => {
+    expect(patchSolo(patchSolo(SOLO_CODE, 3, 1), 3, null)).toBe(SOLO_CODE)
   })
 })
