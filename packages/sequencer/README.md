@@ -66,7 +66,7 @@ clock.dispose()
 
 | Method / getter | Description |
 |---|---|
-| `start()` | Start from tick 0. No-op if already running. |
+| `start(at?)` | Start from tick 0, at audio time `at` or now. No-op if already running. |
 | `stop()` | Stop and reset tick counter. |
 | `setBPM(bpm)` | Update BPM at any time. Takes effect on the next scheduled tick. |
 | `onTick(cb)` | Register `(tickTime: number, tickNumber: number) => void` callback. |
@@ -126,14 +126,14 @@ transport.dispose()
 
 | Method / getter | Description |
 |---|---|
-| `play()` | Begin playback from current position. No-op if already playing. |
+| `play(at?)` | Begin playback from current position, at audio time `at` or now. No-op if already playing. |
 | `stop()` | Stop and reset position to bar 0 beat 0. No-op if already stopped. |
 | `pause()` | Pause, preserving current position. No-op if not playing. |
 | `seek(bar, beat?, tick?)` | Jump to a position without affecting playback state. |
 | `setBPM(bpm)` | Update BPM at any time. |
-| `onTick(cb)` | Register `(position: Position) => void` — fires every tick. |
+| `onTick(cb)` | Register `(position: TickPosition) => void` — fires every tick. `position.index` counts ticks from the start of the song. |
 | `onBeat(cb)` | Register `(position: Position) => void` — fires every beat boundary. |
-| `onBar(cb)` | Register `(position: Position) => void` — fires every bar boundary. |
+| `onBar(cb)` | Register `(position: Position) => void` — fires at the start of every bar, including bar 0, before the bar's first tick. |
 | `position` | Current `{ bar, beat, tick, time }` snapshot (zero-indexed). |
 | `state` | `'stopped' \| 'playing' \| 'paused'` |
 | `bpm` | Current BPM. |

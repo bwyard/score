@@ -522,6 +522,8 @@ const createBackendContext = (ctx: BaseAudioContext, seed = 0): BackendContext =
       } satisfies BackendAnalyserNode
     },
 
+    withSeed: nextSeed => createBackendContext(ctx, nextSeed),
+
     renderOffline: async ({ duration, seed: renderSeed, render }) => {
       const offline = new OfflineAudioContext(1, Math.max(1, Math.ceil(duration * ctx.sampleRate)), ctx.sampleRate)
       render(createBackendContext(offline, renderSeed))

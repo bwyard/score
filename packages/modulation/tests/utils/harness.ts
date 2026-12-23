@@ -211,6 +211,7 @@ const createMockContext = (shouldThrowOnDisconnect = false): ModulationMockConte
     suspend: () => Promise.resolve(),
     resume: () => Promise.resolve(),
     renderOffline: () => Promise.resolve({ duration: 1, length: 44100, sampleRate: 44100, numberOfChannels: 1, peak: 1 }),
+    withSeed: () => createMockContext(),
     close: () => Promise.resolve(),
   }
 }

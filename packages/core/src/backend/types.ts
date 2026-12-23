@@ -216,6 +216,19 @@ export type BackendContext = {
     pan?: number
   }) => BackendStereoPannerNode
   /**
+   * The same audio output with a different noise seed.
+   * Lets two songs share one device clock while each keeps its own randomness.
+   *
+   * @param seed - Seed for noise created through the returned context.
+   * @returns A context that connects freely with nodes from this one.
+   *
+   * @example
+   * ```ts
+   * const next = context.withSeed(song.seed)
+   * ```
+   */
+  readonly withSeed: (seed: number) => BackendContext
+  /**
    * Render a short sound to a mono buffer without playing it.
    * Trailing silence is trimmed, so `duration` is an upper limit.
    *

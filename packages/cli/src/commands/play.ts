@@ -3,7 +3,7 @@ import { existsSync, watch as fsWatch } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { ScoreError } from '@score/core'
 import type { SongDefinition } from '@score/dsl'
-import { createScoreEngine, isInstrumentDescriptor } from '../engine.js'
+import { createLiveSession } from '../live.js'
 import { validateSongFile } from '../validator/SongValidator.js'
 import { validateSongExport } from '../validator/SongExportValidator.js'
 import { parseFlags } from '../flags.js'
@@ -13,6 +13,8 @@ const YELLOW = '\x1b[33m'
 const RED    = '\x1b[31m'
 const CYAN   = '\x1b[36m'
 const RESET  = '\x1b[0m'
+
+const SAVE_SETTLE_MS = 50
 
 const log   = (msg: string): void => { console.log(`${GREEN}Score:${RESET} ${msg}`) }
 const warn  = (msg: string): void => { console.log(`${YELLOW}Score:${RESET} ${msg}`) }
@@ -25,7 +27,7 @@ const loadSong = async (resolved: string, version: number, trust: boolean): Prom
 
   const url = version === 0
     ? pathToFileURL(resolved).href
-    : pathToFileURL(resolved).href + '?v=' + String(version)
+    : pathToFileURL(resolved).href + '?edit=' + String(version)
   const mod = await import(url) as Record<string, unknown>
   const raw: unknown = mod['default']
   if (!raw || typeof raw !== 'object') {
@@ -102,78 +104,40 @@ export const play = async (args: string[]): Promise<void> => {
   const song = await loadSong(resolved, 0, trust)
   logSong(song)
 
-  const state = {
-    engine: await createScoreEngine(song),
-    song,
-  }
-  state.engine.start()
-  log(`Audio running — ${CYAN}${String(state.engine.bpm)} BPM${RESET} — Press Ctrl+C to stop${watch ? ` ${YELLOW}(watch mode)${RESET}` : ''}`)
+  const session = createLiveSession({
+    onPending: pending => { if (pending) log('Edit ready — plays from the next bar') },
+    onSeed: seed => { log(`Seed ${String(seed)} — add seed: ${String(seed)} to the song to hear it like this again`) },
+  })
+  await session.load(song)
+  session.play()
+  log(`Audio running — ${CYAN}${String(song.bpm)} BPM${RESET} — Press Ctrl+C to stop${watch ? ` ${YELLOW}(watch mode)${RESET}` : ''}`)
 
   const keepAlive = setInterval(() => {}, 1000)
 
   const cleanup = (): void => {
     clearInterval(keepAlive)
-    state.engine.dispose()
+    session.dispose()
     log('Stopped')
     process.exit(0)
   }
 
   if (watch) {
-    const reload = { pending: false, version: 1 }
+    const reload: { version: number; timer: ReturnType<typeof setTimeout> | undefined } = { version: 0, timer: undefined }
 
-    // Mark that a reload is needed — actual swap happens at the next bar boundary
-    // to prevent mid-beat glitches.
-    fsWatch(resolved, () => {
-      if (!reload.pending) {
-        reload.pending = true
-        warn('File changed — will reload at next bar boundary...')
+    const reloadSong = async (): Promise<void> => {
+      reload.version += 1
+      try {
+        await session.load(await loadSong(resolved, reload.version, trust))
+      } catch (err: unknown) {
+        error(`Reload failed — ${err instanceof Error ? err.message : String(err)}`)
+        warn('Keeping last good version')
       }
-    })
-
-    // Determine if a new song can be applied via live update (patch) or needs full swap.
-    // Live update is safe when track count + instrument types are unchanged.
-    // Full swap is needed for pattern, track structure, or effect chain changes.
-    const resolveDescriptors = (song: SongDefinition) =>
-      song.tracks
-        .map(t => isInstrumentDescriptor(t) ? t : t.component as unknown)
-        .filter(isInstrumentDescriptor)
-
-    const isLivePatchable = (prev: SongDefinition, next: SongDefinition): boolean => {
-      const prevDescs = resolveDescriptors(prev)
-      const nextDescs = resolveDescriptors(next)
-      if (prevDescs.length !== nextDescs.length) return false
-      return prevDescs.every((d, i) => d.instrumentType === nextDescs[i]?.instrumentType)
     }
 
-    // On each bar: apply file changes at a bar boundary to avoid mid-beat glitches.
-    // Prefer live update() when structure is unchanged; fall back to full engine swap.
-    state.engine.onBar(() => {
-      if (!reload.pending) return
-      reload.pending = false
-
-      void (async () => {
-        try {
-          const freshSong = await loadSong(resolved, reload.version++, trust)
-
-          if (isLivePatchable(state.song, freshSong)) {
-            state.engine.update(freshSong)
-            state.song = freshSong
-            log(`Updated — ${CYAN}${String(freshSong.bpm)} BPM${RESET} (bar ${String(state.engine.bars)})`)
-          } else {
-            const freshEngine = await createScoreEngine(freshSong)
-            freshEngine.start()
-            const oldEngine = state.engine
-            state.engine = freshEngine
-            state.song = freshSong
-            oldEngine.dispose()
-            log(`Reloaded — ${CYAN}${String(freshEngine.bpm)} BPM${RESET}`)
-          }
-        } catch (err: unknown) {
-          const msg = err instanceof Error ? err.message : String(err)
-          error(`Reload failed — ${msg}`)
-          warn('Keeping last good version')
-        }
-      })()
+    // Editors often write a file in several steps, so wait for the last one.
+    fsWatch(resolved, () => {
+      clearTimeout(reload.timer)
+      reload.timer = setTimeout(() => { void reloadSong() }, SAVE_SETTLE_MS)
     })
   }
 

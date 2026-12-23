@@ -315,6 +315,7 @@ export const createMockBackendContext = (): MockBackendContext => {
     suspend: () => Promise.resolve(),
     resume: () => Promise.resolve(),
     renderOffline: () => Promise.resolve({ duration: 1, length: 44100, sampleRate: 44100, numberOfChannels: 1, peak: 1 }),
+    withSeed: () => createMockBackendContext(),
     close: () => Promise.resolve(),
   }
 }

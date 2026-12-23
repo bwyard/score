@@ -19,6 +19,13 @@ export type TransportState = 'stopped' | 'playing' | 'paused'
  */
 export type Position = { bar: number; beat: number; tick: number; time: number }
 
+/**
+ * The position of a tick that is being scheduled.
+ * `index` counts ticks from the start of the song, so anything derived from it
+ * is a function of time and gives the same result wherever playback starts.
+ */
+export type TickPosition = Position & { readonly index: number }
+
 /** Global swing configuration. `amount` is clamped 0–1 (0 = straight, 1 = full triplet). */
 export type SwingConfig = { amount: number }
 

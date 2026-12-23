@@ -1,7 +1,7 @@
 // Play/stop/pause state machine with position tracking
 // Uses createClock internally for tick scheduling
 
-import type { TransportState, Position } from './types.js'
+import type { TransportState, Position, TickPosition } from './types.js'
 import { createClock } from './clock.js'
 import type { ClockContext } from './clock.js'
 
@@ -24,8 +24,11 @@ export type TransportProps = {
  * position-aware callbacks for beat, bar, and tick events.
  */
 export type Transport = {
-  /** Begin playback from the current position. No-op if already playing. */
-  readonly play: () => void
+  /**
+   * Begin playback from the current position. No-op if already playing.
+   * @param at - Audio time of the first tick. Defaults to now.
+   */
+  readonly play: (at?: number) => void
   /** Stop playback and reset position to bar 0, beat 0, tick 0. No-op if already stopped. */
   readonly stop: () => void
   /** Pause playback, preserving the current position. No-op if not playing. */
@@ -49,12 +52,13 @@ export type Transport = {
    */
   readonly setBPM: (bpm: number) => void
   /**
-   * Register a callback that fires on every beat boundary.
+   * Register a callback that fires on every beat, including the first, before that beat's ticks.
    * @param callback - Receives a snapshot of the position at the beat boundary.
    */
   readonly onBeat: (callback: (position: Position) => void) => void
   /**
-   * Register a callback that fires on every bar boundary.
+   * Register a callback that fires at the start of every bar, including the first.
+   * It runs before the bar's first tick, so stopping here keeps that tick from sounding.
    * @param callback - Receives a snapshot of the position at the bar boundary.
    */
   readonly onBar: (callback: (position: Position) => void) => void
@@ -62,7 +66,7 @@ export type Transport = {
    * Register a callback that fires on every tick.
    * @param callback - Receives a snapshot of the current position.
    */
-  readonly onTick: (callback: (position: Position) => void) => void
+  readonly onTick: (callback: (position: TickPosition) => void) => void
   /** Stop playback, dispose the internal clock, and clear all callbacks. */
   readonly dispose: () => void
 }
@@ -75,6 +79,8 @@ export type Transport = {
 type TransportInternalState = {
   transportState: TransportState
   pos: Position
+  /** Index of the next tick to schedule, counted from the start of the song. */
+  nextIndex: number
 }
 
 /**
@@ -103,10 +109,11 @@ export const createTransport = (context: ClockContext, props?: TransportProps): 
   const state: TransportInternalState = {
     transportState: 'stopped',
     pos: { bar: 0, beat: 0, tick: 0, time: 0 },
+    nextIndex: 0,
   }
 
   // Callback registries — const arrays; mutation is the unavoidable event-system boundary.
-  const tickCallbacks: Array<(position: Position) => void> = []
+  const tickCallbacks: Array<(position: TickPosition) => void> = []
   const beatCallbacks: Array<(position: Position) => void> = []
   const barCallbacks: Array<(position: Position) => void> = []
 
@@ -115,49 +122,39 @@ export const createTransport = (context: ClockContext, props?: TransportProps): 
     ticksPerBeat,
   })
 
-  clock.onTick((tickTime: number, _tickNumber: number): void => {
-    const prevBeat = state.pos.beat
-    const prevBar  = state.pos.bar
-
-    // Compute the next position using only pure `const` derivations.
-    const rawTick  = state.pos.tick + 1
-    const nextTick = rawTick >= ticksPerBeat ? 0 : rawTick
-    const advBeat  = rawTick >= ticksPerBeat
-    const rawBeat  = advBeat ? state.pos.beat + 1 : state.pos.beat
-    const nextBeat = rawBeat >= beatsPerBar ? 0 : rawBeat
-    const nextBar  = (advBeat && rawBeat >= beatsPerBar) ? state.pos.bar + 1 : state.pos.bar
-
-    state.pos = { bar: nextBar, beat: nextBeat, tick: nextTick, time: tickTime }
-    const snapshot = { ...state.pos }
-
-    for (const cb of tickCallbacks) {
-      cb(snapshot)
+  clock.onTick((time: number): void => {
+    const index = state.nextIndex
+    const wholeBeats = Math.floor(index / ticksPerBeat)
+    const position: Position = {
+      bar:  Math.floor(wholeBeats / beatsPerBar),
+      beat: wholeBeats % beatsPerBar,
+      tick: index % ticksPerBeat,
+      time,
     }
+    state.pos = position
+    state.nextIndex = index + 1
 
-    if (state.pos.beat !== prevBeat || state.pos.bar !== prevBar) {
-      for (const cb of beatCallbacks) {
-        cb(snapshot)
-      }
-    }
+    const onBeat = position.tick === 0
+    const onBar  = onBeat && position.beat === 0
 
-    if (state.pos.bar !== prevBar) {
-      for (const cb of barCallbacks) {
-        cb(snapshot)
-      }
-    }
+    if (onBar) barCallbacks.forEach(cb => { cb({ ...position }) })
+    if (state.transportState !== 'playing') return
+    if (onBeat) beatCallbacks.forEach(cb => { cb({ ...position }) })
+    tickCallbacks.forEach(cb => { cb({ ...position, index }) })
   })
 
   const transport: Transport = {
-    play: (): void => {
+    play: (at?: number): void => {
       if (state.transportState === 'playing') return
       state.transportState = 'playing'
-      clock.start()
+      clock.start(at)
     },
 
     stop: (): void => {
       if (state.transportState === 'stopped') return
       state.transportState = 'stopped'
       state.pos = { bar: 0, beat: 0, tick: 0, time: 0 }
+      state.nextIndex = 0
       clock.stop()
     },
 
@@ -169,6 +166,7 @@ export const createTransport = (context: ClockContext, props?: TransportProps): 
 
     seek: (bar: number, beat?: number, tick?: number): void => {
       state.pos = { bar, beat: beat ?? 0, tick: tick ?? 0, time: state.pos.time }
+      state.nextIndex = (bar * beatsPerBar + (beat ?? 0)) * ticksPerBeat + (tick ?? 0)
     },
 
     get position() { return { ...state.pos } },
@@ -187,7 +185,7 @@ export const createTransport = (context: ClockContext, props?: TransportProps): 
       barCallbacks.push(callback)
     },
 
-    onTick: (callback: (position: Position) => void): void => {
+    onTick: (callback: (position: TickPosition) => void): void => {
       tickCallbacks.push(callback)
     },
 
