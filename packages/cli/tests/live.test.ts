@@ -74,6 +74,50 @@ describe('createLiveSession', () => {
     expect(hits.slice(swap).every(({ song }) => song === '2')).toBe(true)
   })
 
+  describe('the seed', () => {
+    const auto = (seed: number) => ({ seed, autoSeed: true }) as SongDefinition
+    const open = () => {
+      const seeds: number[] = []
+      const played: number[] = []
+      const session = createLiveSession({
+        createEngine: song => {
+          if (song.seed === 666) return Promise.reject(new Error('cannot build'))
+          return Promise.resolve({ start: vi.fn(), stop: vi.fn(), dispose: vi.fn(), onBar: vi.fn() } as unknown as ScoreEngine)
+        },
+        createContext: () => ({ close: () => Promise.resolve() }) as unknown as BackendContext,
+        onEngine: (_engine, song) => { played.push(song.seed) },
+        onSeed: seed => { seeds.push(seed) },
+      })
+      return { session, seeds, played }
+    }
+
+    it('stays the same through edits when the song does not choose one', async () => {
+      const { session, seeds, played } = open()
+      await session.load(auto(1))
+      await session.load(auto(2))
+      expect(played).toEqual([1, 1])
+      expect(seeds).toEqual([1])
+    })
+
+    it('follows the one written in the song, and is kept when that is removed', async () => {
+      const { session, seeds, played } = open()
+      await session.load(auto(1))
+      await session.load({ seed: 9 } as SongDefinition)
+      await session.load(auto(3))
+      expect(played).toEqual([1, 9, 9])
+      expect(seeds).toEqual([1, 9])
+    })
+
+    it('does not change when an edit cannot be built', async () => {
+      const { session, seeds, played } = open()
+      await session.load(auto(1))
+      await expect(session.load({ seed: 666 } as SongDefinition)).rejects.toThrow('cannot build')
+      await session.load(auto(3))
+      expect(played).toEqual([1, 1])
+      expect(seeds).toEqual([1])
+    })
+  })
+
   it('keeps the current song in time when an edit takes longer than a bar to build', async () => {
     const { session, hits, run, load } = setup({ 2: 3000 })
     await load(1)

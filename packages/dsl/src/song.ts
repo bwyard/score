@@ -63,17 +63,13 @@ export const Song = (
       docs: 'https://score.dev/docs/dsl/song',
     })
   }
-  const seed = props.seed ?? Date.now()
-  if (props.seed === undefined) {
-    // BOUNDARY — IO: log resolved seed so artist can replay exact groove
-    console.log(`Score: Song loaded — seed: ${String(seed)} (add seed: ${String(seed)} to Song props to replay)`)
-  }
   return {
     _type: 'SongDefinition',
     bpm: props.bpm,
     tracks: props.tracks,
     arrangement: props.arrangement ?? [],
-    seed,
+    // BOUNDARY — the clock. Whoever plays the song shows the seed, so it can be heard again.
+    ...(props.seed === undefined ? { seed: Date.now(), autoSeed: true } : { seed: props.seed }),
     ...(props.key     !== undefined && { key:     props.key }),
     ...(props.genre   !== undefined && { genre:   props.genre }),
     ...(props.backend !== undefined && { backend: props.backend }),

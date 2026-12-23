@@ -195,6 +195,7 @@ const MASTER_VOLUME = isTestMode ? 0 : 0.72
 // Edits are built while the current song plays and take over at the next bar.
 const session = createLiveSession({
   onPending: pending => { send('engine:pending', { pending }) },
+  onSeed: seed => { console.log(`Seed ${String(seed)}. Add seed: ${String(seed)} to the song to hear it like this again.`) },
   onEngine: (engine, song) => {
     const slot = { engine, playing: session.playing, bpm: song.bpm, bars: slotRef.value?.bars ?? 0 }
     slotRef.value = slot

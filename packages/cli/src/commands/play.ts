@@ -106,6 +106,7 @@ export const play = async (args: string[]): Promise<void> => {
 
   const session = createLiveSession({
     onPending: pending => { if (pending) log('Edit ready — plays from the next bar') },
+    onSeed: seed => { log(`Seed ${String(seed)} — add seed: ${String(seed)} to the song to hear it like this again`) },
   })
   await session.load(song)
   session.play()

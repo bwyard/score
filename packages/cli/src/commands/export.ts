@@ -138,6 +138,8 @@ export const exportSong = async (args: string[]): Promise<void> => {
   log(`Loading ${CYAN}${filePath}${RESET}...`)
   const song = await loadSong(resolved, trust)
 
+  if (song.autoSeed === true) log(`Seed ${String(song.seed)} — add seed: ${String(song.seed)} to the song to export it like this again`)
+
   const arrangementBars = song.arrangement.reduce((sum, s) => sum + s.bars, 0)
   const totalBars = bars ?? (arrangementBars > 0 ? arrangementBars : 8)
   const stepSec   = 60 / song.bpm / 4

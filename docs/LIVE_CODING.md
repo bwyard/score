@@ -36,7 +36,7 @@ The code editor uses [Monaco](https://microsoft.github.io/monaco-editor/) (the e
 score play my-song.js --watch
 ```
 
-Every file save triggers a reload within ~300ms. If the new file has an error, the **previous version keeps playing** and the error prints to the terminal. Fix it and save again.
+Every save is heard from the next bar, with no gap. If the new file has an error, the **previous version keeps playing** and the error prints to the terminal. Fix it and save again.
 
 Add `--trust` to skip the security scan on each reload (faster for trusted files):
 
@@ -50,6 +50,15 @@ score play --watch --trust my-song.js
 2. Start `score play my-song.js --watch` in a terminal
 3. Edit and save — hear changes immediately
 4. Keep the terminal visible — error messages appear there on bad reloads
+
+## The same, or different each time
+
+`.degrade()`, `.humanize()` and `.stepProb()` use chance, and chance follows one number, the seed.
+
+- **The same every time:** write one in the song, `Song({ seed: 42, … })`.
+- **Different each start:** leave it out. The seed being played is printed, so you can write it in the song if you like what you hear.
+
+Saving an edit keeps the seed that is playing. Writing a different one in the song changes it.
 
 ## Function patterns with bar counter
 
@@ -147,3 +156,24 @@ drunk(0.1, 16, 17)  // version B — same character, different walk
 **Keep levels conservative.** Set `gain` and `volume` to 0.1–0.3 during live sessions. Easy to accidentally clip when iterating fast.
 
 **Error messages are your friend.** The terminal shows line numbers and fix suggestions on validation errors. The old version keeps playing — you never lose the beat.
+
+## For developers: a live session in your own app
+
+`score play --watch` and Score Studio both use `createLiveSession` from `@score/cli/live`.
+
+```js
+import { createLiveSession } from '@score/cli/live'
+
+const session = createLiveSession({
+  onSeed: seed => console.log(`Seed ${seed}`),
+  onPending: pending => { if (pending) console.log('Edit ready') },
+})
+await session.load(song)
+session.play()
+await session.load(editedSong) // heard from the next bar
+```
+
+- `load(song)` builds the song. If that fails it throws, and the current song keeps playing. If several loads overlap, the last one wins.
+- `stop()` silences everything at once. `dispose()` also closes the audio device.
+- `onEngine(engine, song)` gives you each engine as it takes over. Attach step and bar listeners there.
+- The engine itself is in `@score/cli/engine`.

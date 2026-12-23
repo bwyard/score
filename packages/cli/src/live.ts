@@ -14,6 +14,8 @@ export type LiveSessionOptions = {
   readonly onEngine?: (engine: ScoreEngine, song: SongDefinition) => void
   /** Called with `true` when an edit is waiting for the next bar, and `false` when it lands. */
   readonly onPending?: (pending: boolean) => void
+  /** Called with the seed when the first song loads, and again when an edit writes a different one. */
+  readonly onSeed?: (seed: number) => void
   /** How long a replaced song's echoes may ring, in milliseconds. Default `8000`. */
   readonly tailMs?: number
   readonly createEngine?: typeof createScoreEngine
@@ -27,7 +29,8 @@ export type LiveSession = {
   readonly playing: boolean
   /**
    * Load a song. While playing, it takes over at the start of the next bar after it is ready.
-   * If several loads overlap, the last one wins.
+   * If several loads overlap, the last one wins. A song without a seed keeps the one already
+   * playing, so an edit does not change the parts that use chance.
    *
    * @throws \{ScoreError\} If the song cannot be built. The current song keeps playing.
    */
@@ -70,7 +73,8 @@ export const createLiveSession = (options: LiveSessionOptions = {}): LiveSession
     waiting: Prepared | null
     playing: boolean
     latest:  number
-  } = { context: null, current: null, waiting: null, playing: false, latest: 0 }
+    seed:    number | null
+  } = { context: null, current: null, waiting: null, playing: false, latest: 0, seed: null }
 
   const ringing = new Map<ScoreEngine, ReturnType<typeof setTimeout>>()
 
@@ -120,7 +124,8 @@ export const createLiveSession = (options: LiveSessionOptions = {}): LiveSession
     get engine()  { return state.current },
     get playing() { return state.playing },
 
-    load: async song => {
+    load: async edit => {
+      const song = edit.autoSeed === true && state.seed !== null ? { ...edit, seed: state.seed } : edit
       state.latest += 1
       const request = state.latest
       state.context ??= createContext(song.seed)
@@ -128,6 +133,10 @@ export const createLiveSession = (options: LiveSessionOptions = {}): LiveSession
       if (request !== state.latest) {
         engine.dispose()
         return
+      }
+      if (song.seed !== state.seed) {
+        state.seed = song.seed
+        options.onSeed?.(song.seed)
       }
       if (state.playing) setWaiting({ engine, song })
       else adopt({ engine, song })

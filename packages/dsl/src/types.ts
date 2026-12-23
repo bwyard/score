@@ -336,7 +336,7 @@ export type SongProps = {
   readonly xdj?: { mode: 'score-mixer' | 'hardware-mixer' | 'hybrid' }
   /**
    * Seed for stochastic pattern transforms (`degrade`, `humanize`).
-   * When omitted, `Date.now()` is used and logged so you can replay the groove.
+   * When omitted, `Date.now()` is used and shown when the song plays, so you can replay the groove.
    * @example `Song({ bpm: 120, seed: 42, tracks: [...] })`
    */
   readonly seed?: number
@@ -374,6 +374,8 @@ export type SongDefinition = {
   readonly xdj?: { mode: 'score-mixer' | 'hardware-mixer' | 'hybrid' }
   /** Resolved seed — always present (defaulted to Date.now() in Song() if not provided). */
   readonly seed: number
+  /** True when the song did not choose its seed. */
+  readonly autoSeed?: true
   /** Visual theme name — passed through from {@link SongProps}. */
   readonly theme?: string
   /** Named colour palette — passed through from {@link SongProps}. */
