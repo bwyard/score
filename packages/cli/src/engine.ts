@@ -30,6 +30,7 @@ import type {
 import {
   Theremin as createTheremin,
   Sax as createSax,
+  prerenderPercussion,
   type PercussionComponent,
 } from '@score/components'
 import {
@@ -603,11 +604,44 @@ export type ScoreEngine = {
 // These replace the 14-case switch in createScoreEngine.
 // Each function handles one dispatch model. All share the same signature shape.
 
-// Model A — Percussion: create-once, trigger per hit
-// Covers: kick, snare, hihat, kick808, kick909, hihat808, snare909
-const dispatchPercussion = (
+const TAIL_PROPS = ['decay', 'toneDecay', 'noiseDecay', 'pitchRise', 'pitchFall', 'pitchDrop', 'clickDecay'] as const
+const MIN_RENDER_SECONDS = 2
+const SEEDS_PER_TRACK = 16
+
+const percussionRenderSeconds = (props: CommonProps): number =>
+  TAIL_PROPS.reduce((sum, key) => {
+    const value = props[key]
+    return typeof value === 'number' && value > 0 ? sum + value : sum
+  }, MIN_RENDER_SECONDS)
+
+const prerenderTrack = (
   instrumentType: InstrumentType,
   ctx: Context,
+  comp: InstrumentDescriptor,
+  seed: number,
+): Promise<PercussionComponent> => {
+  const props = comp.props as CommonProps
+
+  // Percussion factories use 'gain'; DSL chain .volume() writes 'volume'
+  const factoryProps: CommonProps = {
+    ...props,
+    ...(props.volume !== undefined ? { gain: props.volume } : {}),
+  }
+
+  const entry = INSTRUMENT_REGISTRY[instrumentType] as { factory: unknown; variations?: number }
+  const factory = entry.factory as (ctx: Context, props: CommonProps) => PercussionComponent
+
+  return prerenderPercussion(ctx, target => factory(target, factoryProps), {
+    maxSeconds: percussionRenderSeconds(props),
+    variations: entry.variations ?? 1,
+    seed,
+  })
+}
+
+// Model A — Percussion: rendered once before playback, one buffer source per hit
+const dispatchPercussion = (
+  instrumentType: InstrumentType,
+  component: PercussionComponent,
   comp: InstrumentDescriptor,
   dest: GainNode,
   channelIndex: number,
@@ -617,18 +651,6 @@ const dispatchPercussion = (
 ): void => {
   const props = comp.props as CommonProps
 
-  // Percussion factories use 'gain'; DSL chain .volume() writes 'volume'
-  const factoryProps: CommonProps = {
-    ...props,
-    ...(props.volume !== undefined ? { gain: props.volume } : {}),
-  }
-
-  const factory = INSTRUMENT_REGISTRY[instrumentType].factory as unknown as (
-    ctx: Context,
-    props: CommonProps,
-  ) => PercussionComponent
-
-  const component = factory(ctx, factoryProps)
   component.connect(dest)
 
   const defaultPattern = (INSTRUMENT_REGISTRY[instrumentType] as { defaultPattern?: readonly number[] }).defaultPattern ?? DEFAULT_KICK_PATTERN
@@ -852,6 +874,12 @@ export const createScoreEngine = async (song: SongDefinition): Promise<ScoreEngi
       }),
   )
 
+  const percussion = await Promise.all(
+    descriptors.map((desc, i) => PERCUSSION_REGISTRY_TYPES.has(desc.instrumentType as InstrumentType)
+      ? prerenderTrack(desc.instrumentType as InstrumentType, ctx, desc, song.seed + i * SEEDS_PER_TRACK)
+      : Promise.resolve(undefined)),
+  )
+
   // Per-track channel + input node — pure map, no push
   const channelInputs: GainNode[] = descriptors.map(comp => {
     const props = comp.props as KickProps & SnareProps & HiHatProps & SynthDSLProps & SampleProps
@@ -925,8 +953,9 @@ export const createScoreEngine = async (song: SongDefinition): Promise<ScoreEngi
     }
 
     // ── Model A — Percussion ─────────────────────────────────────────────────
-    if (PERCUSSION_REGISTRY_TYPES.has(instrumentType)) {
-      dispatchPercussion(instrumentType, ctx, comp, dest, i, transport, timing, applyChoke)
+    const drum = percussion[i]
+    if (drum) {
+      dispatchPercussion(instrumentType, drum, comp, dest, i, transport, timing, applyChoke)
       return
     }
 

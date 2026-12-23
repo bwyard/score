@@ -26,6 +26,7 @@ import type {
   BackendNode,
   BackendProvider,
   NoiseType,
+  RenderedBuffer,
 } from './types.js'
 
 // --- Raw node access ---
@@ -134,6 +135,26 @@ const wrapNode = (raw: WebAudioNode): BackendNode & WithRaw => ({
     }
   },
 })
+
+// --- Offline render helpers ---
+
+const SILENCE = 0.0001 // -80 dBFS
+
+const wrapBuffer = (audioBuffer: AudioBuffer): BackendBuffer => ({
+  [BUFFER]: audioBuffer,
+  duration: audioBuffer.duration,
+  length: audioBuffer.length,
+  sampleRate: audioBuffer.sampleRate,
+  numberOfChannels: audioBuffer.numberOfChannels,
+} as unknown as BackendBuffer)
+
+const trimTail = (ctx: BaseAudioContext, samples: Float32Array): RenderedBuffer => {
+  const length = samples.reduce((end, x, i) => (Math.abs(x) > SILENCE ? i + 1 : end), 1)
+  const kept = samples.slice(0, length)
+  const buffer = ctx.createBuffer(1, length, ctx.sampleRate) as unknown as AudioBuffer
+  buffer.copyToChannel(kept, 0)
+  return { ...wrapBuffer(buffer), peak: kept.reduce((max, x) => Math.max(max, Math.abs(x)), 0) }
+}
 
 // --- Backend context factory ---
 
@@ -260,13 +281,15 @@ const createBackendContext = (ctx: BaseAudioContext, seed = 0): BackendContext =
           source.start(time)
         },
         stop: (time?: number) => {
-          if (source) {
-            source.stop(time)
-            source.disconnect()
-            source = null
+          if (!source) return
+          const stopping = source
+          source = null
+          // Disconnecting before the scheduled stop time would silence the noise.
+          stopping.onended = (event: Event) => {
+            try { stopping.disconnect() } catch { /* already disconnected */ }
+            if (noiseOnEnded) noiseOnEnded(event)
           }
-          // Fire onended so callers can disconnect downstream nodes
-          if (noiseOnEnded) noiseOnEnded(new Event('ended'))
+          stopping.stop(time)
         },
         get onended() { return noiseOnEnded },
         set onended(v: ((event: Event) => void) | null) { noiseOnEnded = v },
@@ -277,13 +300,7 @@ const createBackendContext = (ctx: BaseAudioContext, seed = 0): BackendContext =
       try {
         const audioBuffer = await (ctx as unknown as { decodeAudioData: (d: ArrayBuffer) => Promise<AudioBuffer> })
           .decodeAudioData(data)
-        return {
-          [BUFFER]: audioBuffer,
-          duration: audioBuffer.duration,
-          length: audioBuffer.length,
-          sampleRate: audioBuffer.sampleRate,
-          numberOfChannels: audioBuffer.numberOfChannels,
-        } as unknown as BackendBuffer
+        return wrapBuffer(audioBuffer)
       } catch (err) {
         throw ScoreError('Failed to decode audio data', {
           fix: 'Ensure the file is a valid audio format (WAV, MP3, OGG, FLAC)',
@@ -306,6 +323,8 @@ const createBackendContext = (ctx: BaseAudioContext, seed = 0): BackendContext =
 
       return {
         ...base,
+        get onended() { return (source.onended as ((event: Event) => void) | null) ?? null },
+        set onended(v: ((event: Event) => void) | null) { source.onended = v },
         get loop() { return loopState },
         setLoop: (loop: boolean) => {
           loopState = loop
@@ -475,6 +494,13 @@ const createBackendContext = (ctx: BaseAudioContext, seed = 0): BackendContext =
         get frequencyBinCount() { return analyser.frequencyBinCount },
         getFloatTimeDomainData: (array: Float32Array) => { analyser.getFloatTimeDomainData(array as Float32Array<ArrayBuffer>); },
       } satisfies BackendAnalyserNode
+    },
+
+    renderOffline: async ({ duration, seed: renderSeed, render }) => {
+      const offline = new OfflineAudioContext(1, Math.max(1, Math.ceil(duration * ctx.sampleRate)), ctx.sampleRate)
+      render(createBackendContext(offline, renderSeed))
+      const rendered = await offline.startRendering()
+      return trimTail(ctx, rendered.getChannelData(0))
     },
 
     suspend: () => (ctx as unknown as { suspend: () => Promise<void> }).suspend(),

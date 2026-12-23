@@ -152,6 +152,7 @@ const createMockContext = (shouldThrowOnDisconnect = false): ModulationMockConte
         ...base,
         get loop() { return loopState },
         setLoop: (loop: boolean) => { loopState = loop },
+        onended: null,
         setPlaybackRate: (_rate: number, _time?: number) => {},
         start: (_time?: number, _offset?: number, _duration?: number) => {},
         stop: (_time?: number) => {},
@@ -209,6 +210,7 @@ const createMockContext = (shouldThrowOnDisconnect = false): ModulationMockConte
     }),
     suspend: () => Promise.resolve(),
     resume: () => Promise.resolve(),
+    renderOffline: () => Promise.resolve({ duration: 1, length: 44100, sampleRate: 44100, numberOfChannels: 1, peak: 1 }),
     close: () => Promise.resolve(),
   }
 }

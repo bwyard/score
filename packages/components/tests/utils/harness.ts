@@ -102,6 +102,7 @@ const createMockBufferSourceNode = (): MockBackendBufferSourceNode => {
     stopCalls,
     get loop() { return loopState },
     setLoop: (loop: boolean) => { loopState = loop },
+    onended: null,
     setPlaybackRate: (_rate: number, _time?: number) => {},
     start: (time?: number, offset?: number, duration?: number) => {
       startCalls.push({ time, offset, duration })
@@ -199,6 +200,7 @@ export const createMockContext = (): MockBackendContext => {
     }),
     suspend: () => Promise.resolve(),
     resume: () => Promise.resolve(),
+    renderOffline: () => Promise.resolve({ duration: 1, length: 44100, sampleRate: 44100, numberOfChannels: 1, peak: 1 }),
     close: () => Promise.resolve(),
   }
 }
