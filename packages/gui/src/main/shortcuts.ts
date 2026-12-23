@@ -1,103 +1,67 @@
-// shortcuts.ts — Global keyboard shortcut registration for Score Studio.
+// shortcuts.ts — Keyboard shortcuts for the Score Studio window.
 //
-// All Electron globalShortcut bindings live here. index.ts calls registerShortcuts()
-// once on app ready and calls the returned unregister() on app quit.
-//
-// Adding a shortcut: add ONE entry to SHORTCUT_MAP below.
-// Dependencies (panicStop etc.) are injected via params — no module-level imports.
+// Handled on the window's own input events, so other applications keep these keys.
+// Adding a shortcut: add ONE entry to SHORTCUTS below.
 
-import { BrowserWindow, globalShortcut } from 'electron'
+import type { BrowserWindow, Input } from 'electron'
 
-// ── Types ─────────────────────────────────────────────────────────────────────
-
-/** External actions injected from index.ts — keeps shortcuts.ts free of engine imports. */
+/** Actions injected from index.ts, which keeps this module free of engine imports. */
 export type ShortcutDeps = {
   readonly panicStop: () => void
 }
 
-// ── Shortcut map ──────────────────────────────────────────────────────────────
-
-type ShortcutHandler = (deps: ShortcutDeps) => void
-
-type ShortcutEntry = {
-  readonly accelerator: string
-  readonly description: string
-  readonly handler:     ShortcutHandler
+type Shortcut = {
+  readonly key:     string
+  readonly command: boolean
+  readonly run:     (win: BrowserWindow, deps: ShortcutDeps) => void
 }
 
-const SHORTCUT_MAP: readonly ShortcutEntry[] = [
+const zoomBy = (step: number) => (win: BrowserWindow): void => {
+  win.webContents.setZoomLevel(win.webContents.getZoomLevel() + step)
+}
 
-  // ── Dev tools ──────────────────────────────────────────────────────────────
-  {
-    accelerator: 'F12',
-    description: 'Toggle DevTools',
-    handler: () => {
-      const focused = BrowserWindow.getFocusedWindow()
-      if (focused) focused.webContents.toggleDevTools()
-    },
-  },
-
-  // ── Transport ──────────────────────────────────────────────────────────────
-  {
-    accelerator: 'CommandOrControl+.',
-    description: 'Panic stop — instant all-stop, no bar-boundary wait (t207)',
-    handler: ({ panicStop }) => { panicStop() },
-  },
-
-  // ── Zoom ───────────────────────────────────────────────────────────────────
-  // Ctrl+= avoids requiring Shift (Ctrl++ would need Shift on most keyboards)
-  {
-    accelerator: 'CommandOrControl+=',
-    description: 'Zoom in',
-    handler: () => {
-      const focused = BrowserWindow.getFocusedWindow()
-      if (focused) focused.webContents.setZoomLevel(focused.webContents.getZoomLevel() + 0.5)
-    },
-  },
-  {
-    accelerator: 'CommandOrControl+-',
-    description: 'Zoom out',
-    handler: () => {
-      const focused = BrowserWindow.getFocusedWindow()
-      if (focused) focused.webContents.setZoomLevel(focused.webContents.getZoomLevel() - 0.5)
-    },
-  },
-  {
-    accelerator: 'CommandOrControl+0',
-    description: 'Reset zoom',
-    handler: () => {
-      const focused = BrowserWindow.getFocusedWindow()
-      if (focused) focused.webContents.setZoomLevel(0)
-    },
-  },
-
+const SHORTCUTS: readonly Shortcut[] = [
+  { key: 'F12', command: false, run: win => { win.webContents.toggleDevTools() } },
+  { key: '.',   command: true,  run: (_win, { panicStop }) => { panicStop() } },
+  { key: '=',   command: true,  run: zoomBy(0.5) },
+  { key: '-',   command: true,  run: zoomBy(-0.5) },
+  { key: '0',   command: true,  run: win => { win.webContents.setZoomLevel(0) } },
 ]
 
-// ── Registration ──────────────────────────────────────────────────────────────
-
 /**
- * Register all global keyboard shortcuts for Score Studio.
+ * Find the shortcut that a key press triggers.
  *
- * Call once on `app.on('ready')`. Returns an `unregister` function — call it
- * on `app.on('will-quit')` to release all shortcuts cleanly.
- *
- * @param deps - External actions (panicStop etc.) injected from index.ts.
- * @returns `{ unregister }` — call on app quit.
+ * @param input - Key press from Electron's `before-input-event`.
+ * @returns The matching shortcut, or `undefined`.
  *
  * @example
  * ```ts
- * app.on('ready', () => {
- *   const { unregister } = registerShortcuts({ panicStop })
- *   app.on('will-quit', unregister)
- * })
+ * findShortcut({ type: 'keyDown', key: '.', control: true, meta: false }) // panic stop
  * ```
  */
-export const registerShortcuts = (deps: ShortcutDeps): { readonly unregister: () => void } => {
-  for (const { accelerator, handler } of SHORTCUT_MAP) {
-    globalShortcut.register(accelerator, () => { handler(deps) })
-  }
+export const findShortcut = (
+  input: Pick<Input, 'type' | 'key' | 'control' | 'meta'>,
+): Shortcut | undefined =>
+  input.type === 'keyDown'
+    ? SHORTCUTS.find(({ key, command }) => key === input.key && command === (input.control || input.meta))
+    : undefined
 
-  return {
-    unregister: () => { globalShortcut.unregisterAll() },
-  }
+/**
+ * Handle Score Studio shortcuts while the given window has focus.
+ *
+ * @param win  - Window to listen on. Listeners go away with the window.
+ * @param deps - External actions, e.g. panic stop.
+ *
+ * @example
+ * ```ts
+ * attachShortcuts(win, { panicStop })
+ * ```
+ */
+export const attachShortcuts = (win: BrowserWindow, deps: ShortcutDeps): void => {
+  win.webContents.on('before-input-event', (event, input) => {
+    const shortcut = findShortcut(input)
+    if (!shortcut) return
+    event.preventDefault()
+    shortcut.run(win, deps)
+  })
 }

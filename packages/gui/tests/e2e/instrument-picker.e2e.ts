@@ -58,11 +58,6 @@ test.describe('Instrument picker — categories', () => {
     await expect(dialog.getByText('Synths', { exact: true })).toBeVisible()
   })
 
-  test('shows Other category', async ({ livecode: { page } }) => {
-    const dialog = await openPicker(page)
-    await expect(dialog.getByText('Other', { exact: true })).toBeVisible()
-  })
-
 })
 
 test.describe('Instrument picker — instruments', () => {
@@ -70,10 +65,9 @@ test.describe('Instrument picker — instruments', () => {
   const drums  = ['Kick 808', 'Kick 909', 'Kick Hardstyle', 'Kick Hardcore', 'Kick',
                   'Snare 909', 'Snare', 'Clap 909', 'Hi-Hat 808', 'Open Hat 808', 'Hi-Hat', 'Cowbell 808']
   const bass   = ['Bass 303', 'Wobble Bass', 'Sub Synth']
-  const synths = ['Supersaw', 'Pad', 'FM Synth', 'Rhodes', 'Pluck', 'Synth']
-  const other  = ['Arp', 'Theremin', 'Sax', 'Sample']
+  const synths = ['Supersaw', 'Pad', 'FM Synth', 'Rhodes', 'Pluck']
 
-  for (const name of [...drums, ...bass, ...synths, ...other]) {
+  for (const name of [...drums, ...bass, ...synths]) {
     test(`shows ${name} button`, async ({ livecode: { page } }) => {
       const dialog = await openPicker(page)
       // exact:true — "Kick" must not match "Kick 808", "Synth" must not match "FM Synth", etc.

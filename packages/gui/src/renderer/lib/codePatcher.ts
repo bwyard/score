@@ -451,17 +451,43 @@ export const patchAddInstrument = (
   return withConst.slice(0, matchStart) + newInner + withConst.slice(matchEnd)
 }
 
+const flagCall = (flag: 'mute' | 'solo'): string => `.${flag}()`
+
+const hasFlag = (code: string, trackIndex: number, flag: 'mute' | 'solo'): boolean => {
+  const region = trackSlice(code, trackIndex)
+  return region !== null && code.slice(region.start, region.end).includes(flagCall(flag))
+}
+
+const patchFlag = (code: string, trackIndex: number, flag: 'mute' | 'solo', on: boolean): string => {
+  const region = trackSlice(code, trackIndex)
+  if (!region) return code
+  const { start, end } = region
+  const slice = code.slice(start, end)
+  const call = flagCall(flag)
+
+  if (!on) return code.slice(0, start) + slice.replaceAll(call, '') + code.slice(end)
+  if (slice.includes(call)) return code
+
+  // Append to the last non-empty line of the track's own chain
+  const lines = slice.split('\n')
+  const stopIdx = lines.findIndex(ln =>
+    ln.trim().startsWith('const ') || ln.trim().startsWith('export '))
+  const regionLines = stopIdx === -1 ? lines : lines.slice(0, stopIdx)
+  const insertLineIdx = regionLines.reduce((acc, ln, i) =>
+    ln.trim().length > 0 ? i : acc, 0)
+
+  const patched = lines.map((ln, i) => i === insertLineIdx ? ln + call : ln)
+  return code.slice(0, start) + patched.join('\n') + code.slice(end)
+}
+
 /**
  * Returns true if the given track's chain includes a `.mute()` call.
  *
  * @param code       - Full DSL code string.
  * @param trackIndex - Zero-based track index.
  */
-export const parseMuteState = (code: string, trackIndex: number): boolean => {
-  const region = trackSlice(code, trackIndex)
-  if (!region) return false
-  return /\.mute\(\)/.test(code.slice(region.start, region.end))
-}
+export const parseMuteState = (code: string, trackIndex: number): boolean =>
+  hasFlag(code, trackIndex, 'mute')
 
 /**
  * Add or remove `.mute()` from a track's chain to persist mute state to code.
@@ -470,29 +496,38 @@ export const parseMuteState = (code: string, trackIndex: number): boolean => {
  * @param trackIndex - Zero-based track index.
  * @param muted      - `true` to add `.mute()`, `false` to remove it.
  */
-export const patchMute = (code: string, trackIndex: number, muted: boolean): string => {
-  const region = trackSlice(code, trackIndex)
-  if (!region) return code
-  const { start, end } = region
-  const slice = code.slice(start, end)
+export const patchMute = (code: string, trackIndex: number, muted: boolean): string =>
+  patchFlag(code, trackIndex, 'mute', muted)
 
-  if (!muted) {
-    // Remove .mute() from chain
-    const cleaned = slice.replace(/\.mute\(\)/g, '')
-    return code.slice(0, start) + cleaned + code.slice(end)
-  }
+/**
+ * Returns true if the given track's chain includes a `.solo()` call.
+ *
+ * @param code       - Full DSL code string.
+ * @param trackIndex - Zero-based track index.
+ * @returns `true` when the track is soloed in the code.
+ *
+ * @example
+ * ```ts
+ * parseSoloState("const kick = Kick808(4).solo()", 0) // true
+ * ```
+ */
+export const parseSoloState = (code: string, trackIndex: number): boolean =>
+  hasFlag(code, trackIndex, 'solo')
 
-  // Already muted — no-op
-  if (/\.mute\(\)/.test(slice)) return code
-
-  // Append .mute() to last non-empty line of region
-  const lines = slice.split('\n')
-  const stopIdx = lines.findIndex(ln =>
-    ln.trim().startsWith('const ') || ln.trim().startsWith('export '))
-  const regionLines = stopIdx === -1 ? lines : lines.slice(0, stopIdx)
-  const insertLineIdx = regionLines.reduce((acc, ln, i) =>
-    ln.trim().length > 0 ? i : acc, 0)
-
-  const patched = lines.map((ln, i) => i === insertLineIdx ? ln + '.mute()' : ln)
-  return code.slice(0, start) + patched.join('\n') + code.slice(end)
-}
+/**
+ * Write exclusive solo to code: `.solo()` on one track, removed from all others.
+ *
+ * @param code       - Full DSL code string.
+ * @param trackCount - Number of tracks in the song.
+ * @param soloIndex  - Track to solo, or `null` to clear solo everywhere.
+ * @returns Patched code string.
+ *
+ * @example
+ * ```ts
+ * patchSolo(code, 3, 1)    // only the second track has .solo()
+ * patchSolo(code, 3, null) // no track has .solo()
+ * ```
+ */
+export const patchSolo = (code: string, trackCount: number, soloIndex: number | null): string =>
+  Array.from({ length: trackCount }, (_, i) => i)
+    .reduce((patched, i) => patchFlag(patched, i, 'solo', i === soloIndex), code)

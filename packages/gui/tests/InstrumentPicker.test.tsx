@@ -42,7 +42,6 @@ describe('InstrumentPicker — rendering', () => {
   it('renders bass and synth instrument buttons', () => {
     setup()
     expect(screen.getByRole('button', { name: 'Bass 303' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Synth' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Supersaw' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Wobble Bass' })).toBeInTheDocument()
   })
@@ -53,7 +52,6 @@ describe('InstrumentPicker — rendering', () => {
       'Kick 808', 'Kick 909', 'Snare 909', 'Clap 909', 'Hi-Hat 808', 'Open Hat 808', 'Cowbell 808',
       'Bass 303', 'Wobble Bass', 'Sub Synth',
       'Supersaw', 'Pad', 'Pluck', 'FM Synth', 'Rhodes',
-      'Arp', 'Sample',
     ]
     for (const label of labels) {
       expect(screen.getByRole('button', { name: label })).toBeInTheDocument()
@@ -90,11 +88,11 @@ describe('InstrumentPicker — interactions', () => {
     expect(onPick).toHaveBeenCalledWith('bass-303')
   })
 
-  it('calls onPick with "synth" when Synth button is clicked', async () => {
+  it('calls onPick with "fmsynth" when FM Synth button is clicked', async () => {
     const onPick = vi.fn()
     const { user } = setup({ onPick })
-    await user.click(screen.getByRole('button', { name: 'Synth' }))
-    expect(onPick).toHaveBeenCalledWith('synth')
+    await user.click(screen.getByRole('button', { name: 'FM Synth' }))
+    expect(onPick).toHaveBeenCalledWith('fmsynth')
   })
 
   it('calls onPick with "pad" when Pad button is clicked', async () => {

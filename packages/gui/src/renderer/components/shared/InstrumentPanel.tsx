@@ -14,7 +14,7 @@ import React from 'react'
 export type InstrumentPanelProps = {
   /** Zero-based track index — used for unique input IDs. */
   readonly trackIndex:     number
-  /** DSL instrument type string, e.g. 'kick', 'synth', 'bass303'. */
+  /** DSL instrument type string, e.g. 'kick', 'synth', 'bass-303'. */
   readonly instrumentType: string
   /** Display name for the track (shown at top of panel). */
   readonly trackName:      string
@@ -98,18 +98,18 @@ const CONTROLS: Record<string, readonly Control[]> = {
   kick:         [select('Model', '_model', KICK_MODELS),  slider('Volume', 'volume', 0, 1, 0.01, 0.85), slider('Tune', 'pitch', -24, 24, 1, 0),    slider('Decay', 'decay', 0.1, 2, 0.01, 0.5),  slider('Reverb', 'reverb', 0, 1, 0.01, 0)],
   kick808:      [select('Model', '_model', KICK_MODELS),  slider('Volume', 'volume', 0, 1, 0.01, 0.85), slider('Tune', 'pitch', -24, 24, 1, 0),    slider('Decay', 'decay', 0.1, 2, 0.01, 0.5),  slider('Reverb', 'reverb', 0, 1, 0.01, 0)],
   kick909:      [select('Model', '_model', KICK_MODELS),  slider('Volume', 'volume', 0, 1, 0.01, 0.85), slider('Tune', 'pitch', -24, 24, 1, 0),    slider('Decay', 'decay', 0.1, 2, 0.01, 0.5),  slider('Reverb', 'reverb', 0, 1, 0.01, 0)],
-  kickHardstyle:[slider('Volume', 'volume', 0, 1, 0.01, 0.9), slider('Tune', 'pitch', -24, 24, 1, 0), slider('Decay', 'decay', 0.1, 2, 0.01, 0.8), slider('Drive', 'drive', 0, 1, 0.01, 0.5), slider('Reverb', 'reverb', 0, 1, 0.01, 0)],
-  kickHardcore: [slider('Volume', 'volume', 0, 1, 0.01, 0.9), slider('Tune', 'pitch', -24, 24, 1, 0), slider('Decay', 'decay', 0.05, 0.5, 0.01, 0.15), slider('Drive', 'drive', 0, 1, 0.01, 0.9), slider('Reverb', 'reverb', 0, 1, 0.01, 0)],
+  kickHardstyle:[slider('Volume', 'volume', 0, 1, 0.01, 0.9), slider('Tune', 'pitch', -24, 24, 1, 0), slider('Decay', 'decay', 0.1, 2, 0.01, 0.8), slider('Reverb', 'reverb', 0, 1, 0.01, 0)],
+  kickHardcore: [slider('Volume', 'volume', 0, 1, 0.01, 0.9), slider('Tune', 'pitch', -24, 24, 1, 0), slider('Decay', 'decay', 0.05, 0.5, 0.01, 0.15), slider('Reverb', 'reverb', 0, 1, 0.01, 0)],
   snare:        [select('Model', '_model', SNARE_MODELS), slider('Volume', 'volume', 0, 1, 0.01, 0.7),  slider('Tune', 'pitch', -24, 24, 1, 0),    slider('Snappy', 'sustain', 0, 1, 0.01, 0.5), slider('Reverb', 'reverb', 0, 1, 0.01, 0)],
   snare909:     [select('Model', '_model', SNARE_MODELS), slider('Volume', 'volume', 0, 1, 0.01, 0.7),  slider('Tune', 'pitch', -24, 24, 1, 0),    slider('Snappy', 'sustain', 0, 1, 0.01, 0.5), slider('Reverb', 'reverb', 0, 1, 0.01, 0)],
   clap909:      [slider('Volume', 'volume', 0, 1, 0.01, 0.7), slider('Tune', 'pitch', -24, 24, 1, 0), slider('Decay', 'decay', 0.01, 1, 0.01, 0.15), slider('Reverb', 'reverb', 0, 1, 0.01, 0)],
-  cowbell808:   [slider('Volume', 'volume', 0, 1, 0.01, 0.6), slider('Decay', 'decay', 0.05, 1.5, 0.01, 0.3), slider('Tone', 'tone', 400, 3000, 10, 1200), slider('Ring', 'q', 0.5, 10, 0.1, 3)],
+  cowbell808:   [slider('Volume', 'volume', 0, 1, 0.01, 0.6), slider('Decay', 'decay', 0.05, 1.5, 0.01, 0.3), slider('Tone', 'tone', 400, 3000, 10, 1200)],
   hihat:        [select('Model', '_model', HIHAT_MODELS), slider('Volume', 'volume', 0, 1, 0.01, 0.4),  slider('Tune', 'pitch', -24, 24, 1, 0),    slider('Decay', 'decay', 0.05, 2, 0.01, 0.1), slider('Reverb', 'reverb', 0, 1, 0.01, 0)],
   hihat808:     [select('Model', '_model', HIHAT_MODELS), slider('Volume', 'volume', 0, 1, 0.01, 0.4),  slider('Tune', 'pitch', -24, 24, 1, 0),    slider('Decay', 'decay', 0.05, 2, 0.01, 0.1), slider('Reverb', 'reverb', 0, 1, 0.01, 0)],
-  'hihat-open808': [slider('Volume', 'volume', 0, 1, 0.01, 0.35), slider('Tune', 'pitch', -24, 24, 1, 0), slider('Decay', 'decay', 0.1, 4, 0.01, 0.5), slider('Reverb', 'reverb', 0, 1, 0.01, 0)],
-  bass303:      [slider('Volume', 'volume', 0, 1, 0.01, 0.8), slider('Cutoff', 'cutoff', 100, 8000, 10, 600), slider('Resonance', 'resonance', 0, 30, 0.1, 0.5), slider('Env Depth', 'envDepth', 0, 8000, 10, 3000), slider('Delay', 'delay', 0, 1, 0.01, 0)],
-  supersaw:     [slider('Volume', 'volume', 0, 1, 0.01, 0.6), slider('Detune', 'detune', 0, 50, 1, 20), slider('Filter', 'filter', 100, 8000, 10, 4000), slider('Attack', 'attack', 0.01, 2, 0.01, 0.01), slider('Release', 'release', 0.1, 4, 0.01, 0.3), slider('Reverb', 'reverb', 0, 1, 0.01, 0.2)],
-  wobble:       [slider('Volume', 'volume', 0, 1, 0.01, 0.8), slider('Cutoff', 'lfoDepth', 0, 1200, 10, 800), slider('LFO Rate', 'lfoRateHz', 0.1, 10, 0.1, 2), slider('Resonance', 'resonance', 0, 20, 0.1, 1), slider('Delay', 'delay', 0, 1, 0.01, 0)],
+  hihatopen808: [slider('Volume', 'volume', 0, 1, 0.01, 0.35), slider('Tune', 'pitch', -24, 24, 1, 0), slider('Decay', 'decay', 0.1, 4, 0.01, 0.5), slider('Reverb', 'reverb', 0, 1, 0.01, 0)],
+  'bass-303':   [slider('Volume', 'volume', 0, 1, 0.01, 0.8), slider('Cutoff', 'cutoff', 100, 8000, 10, 600), slider('Resonance', 'resonance', 0, 30, 0.1, 0.5), slider('Delay', 'delay', 0, 1, 0.01, 0)],
+  supersaw:     [slider('Volume', 'volume', 0, 1, 0.01, 0.6), slider('Filter', 'filter', 100, 8000, 10, 4000), slider('Attack', 'attack', 0.01, 2, 0.01, 0.01), slider('Release', 'release', 0.1, 4, 0.01, 0.3), slider('Reverb', 'reverb', 0, 1, 0.01, 0.2)],
+  wobble:       [slider('Volume', 'volume', 0, 1, 0.01, 0.8), slider('Delay', 'delay', 0, 1, 0.01, 0)],
   synth:        [slider('Volume', 'volume', 0, 1, 0.01, 0.6), slider('Filter', 'filter', 100, 8000, 10, 2000), slider('Attack', 'attack', 0.01, 2, 0.01, 0.01), slider('Release', 'release', 0.1, 4, 0.01, 0.3), slider('Reverb', 'reverb', 0, 1, 0.01, 0)],
   subsynth:     [slider('Volume', 'volume', 0, 1, 0.01, 0.6), slider('Filter', 'filter', 100, 8000, 10, 2000), slider('Attack', 'attack', 0.01, 2, 0.01, 0.01), slider('Release', 'release', 0.1, 4, 0.01, 0.3), slider('Reverb', 'reverb', 0, 1, 0.01, 0)],
   fmsynth:      [slider('Volume', 'volume', 0, 1, 0.01, 0.6), slider('Filter', 'filter', 100, 8000, 10, 2000), slider('Attack', 'attack', 0.01, 2, 0.01, 0.01), slider('Release', 'release', 0.1, 4, 0.01, 0.3), slider('Reverb', 'reverb', 0, 1, 0.01, 0)],
@@ -120,6 +120,23 @@ const CONTROLS: Record<string, readonly Control[]> = {
   sax:          [slider('Volume', 'volume', 0, 1, 0.01, 0.6), slider('Filter', 'filter', 100, 4000, 10, 1200), slider('Attack', 'attack', 0.01, 0.5, 0.01, 0.02), slider('Release', 'release', 0.05, 2, 0.01, 0.15), slider('Reverb', 'reverb', 0, 1, 0.01, 0.1)],
   arp:          [slider('Volume', 'volume', 0, 1, 0.01, 0.6), slider('Attack', 'attack', 0.01, 0.3, 0.01, 0.01), slider('Release', 'release', 0.05, 1, 0.01, 0.1), slider('Reverb', 'reverb', 0, 1, 0.01, 0)],
 }
+
+/**
+ * Controls shown for an instrument type.
+ *
+ * Every slider's `method` must exist on the chain API part for that type,
+ * because moving it writes `.method(value)` into the song.
+ *
+ * @param instrumentType - Registry key, e.g. `'bass-303'`.
+ * @returns The controls for that type, or volume and reverb for unknown types.
+ *
+ * @example
+ * ```ts
+ * controlsFor('cowbell808').map(control => control.label) // ['Volume', 'Decay', 'Tone']
+ * ```
+ */
+export const controlsFor = (instrumentType: string): readonly Control[] =>
+  CONTROLS[instrumentType] ?? FALLBACK_CONTROLS
 
 // ── Styles ────────────────────────────────────────────────────────────────────
 
@@ -261,7 +278,7 @@ const renderControl = (
 
 export const InstrumentPanel = (props: InstrumentPanelProps): React.JSX.Element => {
   const { trackIndex, instrumentType, trackName, params, muted, onChange, onMute } = props
-  const typeControls = CONTROLS[instrumentType] ?? FALLBACK_CONTROLS
+  const typeControls = controlsFor(instrumentType)
 
   return (
     <div style={styles.panel} data-testid={`instrument-panel-${String(trackIndex)}`}>

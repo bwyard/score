@@ -2,7 +2,7 @@ import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import path                                          from 'node:path'
 import { mkdirSync, readFileSync, writeFileSync }    from 'node:fs'
 import vm                                            from 'node:vm'
-import { registerShortcuts }                         from './shortcuts.js'
+import { attachShortcuts }                           from './shortcuts.js'
 import { isPartDescriptor, partToInstrumentDescriptor } from '@score/cli/engine'
 import { createLiveSession }                         from '@score/cli/live'
 import type { PatchProps, ScoreEngine }              from '@score/cli/engine'
@@ -219,7 +219,7 @@ const session = createLiveSession({
 })
 
 // Panic stop — immediate all-stop without bar-boundary wait.
-// Called by the Cmd/Ctrl+. global shortcut and transport:stop IPC.
+// Called by the Cmd/Ctrl+. shortcut and transport:stop IPC.
 const panicStop = (): void => {
   const slot = slotRef.value
   if (!slot || !slot.playing) return
@@ -286,6 +286,8 @@ const createWindow = (): BrowserWindow => {
     return { action: 'deny' }
   })
 
+  attachShortcuts(win, { panicStop })
+
   return win
 }
 
@@ -333,8 +335,6 @@ process.on('unhandledRejection', (reason: unknown) => {
 app.on('ready', () => {
   const win = createWindow()
   winRef.value = win
-  const { unregister: unregisterShortcuts } = registerShortcuts({ panicStop })
-  app.on('will-quit', unregisterShortcuts)
   // t218 — send saved panel layout once renderer is ready
   win.webContents.once('did-finish-load', () => {
     const layout = readLayout()
@@ -536,23 +536,19 @@ ipcMain.on('file:save', (_event, { code }: RendererToMain['file:save']) => {
   })
 })
 
-// BOUNDARY — IO: bug report — saves JSON to two locations:
-//   1. Fixed path Claude can always read: <repo>/debug/report.json (overwritten each time)
-//   2. Timestamped archive in Downloads for the user
+// BOUNDARY — IO: bug report — saves JSON to the user's Downloads folder.
+// Development builds also write <repo>/debug/report.json, overwritten each time.
 ipcMain.on('bug:report', (_event, payload: RendererToMain['bug:report']) => {
   try {
-    const json        = JSON.stringify(payload, null, 2)
-    const timestamp   = new Date(payload.timestamp).toISOString().replace(/[:.]/g, '-')
-    const fileName    = `score-bug-report-${timestamp}.json`
+    const json      = JSON.stringify(payload, null, 2)
+    const timestamp = new Date(payload.timestamp).toISOString().replace(/[:.]/g, '-')
+    writeFileSync(path.join(app.getPath('downloads'), `score-bug-report-${timestamp}.json`), json, 'utf8')
 
-    // Fixed path — always the same location so Claude can read it directly
-    const repoRoot    = path.resolve(__dirname, '..', '..', '..', '..')
-    const debugDir    = path.join(repoRoot, 'debug')
-    mkdirSync(debugDir, { recursive: true })
-    writeFileSync(path.join(debugDir, 'report.json'), json, 'utf8')
-
-    // Timestamped archive in Downloads for the user
-    writeFileSync(path.join(app.getPath('downloads'), fileName), json, 'utf8')
+    if (!app.isPackaged) {
+      const debugDir = path.resolve(__dirname, '..', '..', '..', '..', 'debug')
+      mkdirSync(debugDir, { recursive: true })
+      writeFileSync(path.join(debugDir, 'report.json'), json, 'utf8')
+    }
   } catch (err) {
     send('error:report', { message: `Bug report save failed: ${err instanceof Error ? err.message : String(err)}` })
   }
