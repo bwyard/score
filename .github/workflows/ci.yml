@@ -13,7 +13,7 @@ permissions:
 jobs:
   ci:
     name: Typecheck → Lint → Test → Coverage
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
 
     steps:
       - uses: actions/checkout@v4
@@ -40,6 +40,12 @@ jobs:
 
       - name: Install Playwright browsers
         run: pnpm --filter @score/gui exec playwright install --with-deps chromium
+
+      - name: Build Score Studio
+        run: pnpm --filter @score/gui build
+
+      - name: Allow the Electron sandbox on Ubuntu 24.04
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
       - name: E2e tests (Electron via Xvfb)
         run: xvfb-run --auto-servernum --server-args="-screen 0 1280x720x24" pnpm --filter @score/gui test:e2e
