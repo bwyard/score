@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { Kick, Snare, HiHat } from '../src/instruments.js'
+import { fromProps } from '../src/fromProps.js'
 import { Synth, SubSynth, FMSynth, Bass303, Arp, Sample, Theremin, Sax } from '../src/melodic.js'
 
 describe('Arp', () => {
@@ -233,5 +234,19 @@ describe('percussion factories return InstrumentDescriptor', () => {
 
   it('HiHat returns hihat descriptor', () => {
     expect(HiHat().instrumentType).toBe('hihat')
+  })
+})
+
+describe('gain and volume together', () => {
+  it.each([
+    ['gain first', { gain: 0.4, volume: 0.5 }],
+    ['volume first', { volume: 0.5, gain: 0.4 }],
+  ])('multiplies them, %s', (_name, props) => {
+    expect(fromProps(props)._volume).toBeCloseTo(0.2)
+  })
+
+  it('keeps the last one when either is not a number', () => {
+    expect(fromProps({ gain: 'loud', volume: 0.5 })._volume).toBe(0.5)
+    expect(fromProps({ volume: 0.5, gain: 'loud' })._volume).toBe('loud')
   })
 })
