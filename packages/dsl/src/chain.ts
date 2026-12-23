@@ -72,6 +72,7 @@ const SIMPLE_FX: ReadonlyArray<SimpleFxEntry & { readonly method: string }> = [
 // ── Internal helpers ──────────────────────────────────────────────────────────
 
 const DEFAULT_PATTERN: PatternInput = [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]
+const LAST_STEP = 15
 
 const makeFx = (effectType: string, props: Record<string, unknown>): EffectDescriptor => ({
   _type: 'EffectDescriptor',
@@ -182,11 +183,10 @@ export const createPart = (
       return cp({ ...desc, _pattern: shift(validated, desc._pattern ?? DEFAULT_PATTERN) })
     },
     invert: () => {
-      const base = desc._pattern
-      if (Array.isArray(base)) {
-        return cp({ ...desc, _pattern: (base as number[]).map((v) => (v ? 0 : 1)) })
-      }
-      return cp({ ...desc })
+      const base = desc._pattern ?? DEFAULT_PATTERN
+      return cp({ ...desc, _pattern: Array.isArray(base)
+        ? base.map(v => v ? 0 : 1)
+        : (step, bar, seed) => base(step, bar, seed) ? 0 : 1 })
     },
     mask:       (pattern) => cp({ ...desc, _mask: pattern }),
     stutter: (n) => {
@@ -195,12 +195,11 @@ export const createPart = (
       return cp({ ...desc, _stutter: validated })
     },
     palindrome: () => {
-      const base = desc._pattern
-      if (Array.isArray(base)) {
-        const arr = base as number[]
-        return cp({ ...desc, _palindrome: true, _pattern: [...arr, ...[...arr].reverse().slice(1)] })
-      }
-      return cp({ ...desc, _palindrome: true })
+      const base = desc._pattern ?? DEFAULT_PATTERN
+      // A function plays one bar forwards, then the same bar backwards.
+      return cp({ ...desc, _palindrome: true, _pattern: Array.isArray(base)
+        ? [...base, ...[...base].reverse().slice(1)]
+        : (step, bar, seed) => bar % 2 === 0 ? base(step, bar, seed) : base(LAST_STEP - step, bar - 1, seed) })
     },
     degrade:    (p) => cp({ ...desc, _degrade:   validateDegrade(p) }),
     humanize:   (amt) => cp({ ...desc, _humanize: validateHumanize(amt) }),
@@ -224,7 +223,8 @@ export const createPart = (
       const validated = validatePattern(pat)
       const notePat   = validated.map((v) => (v === 0 ? 0 : 1))
       const noteSeq   = validated.filter((v): v is string | number => v !== 0)
-      return cp({ ...desc, _pattern: notePat, _notes: noteSeq })
+      // A pattern of plain hits keeps the pitches the part already has.
+      return cp({ ...desc, _pattern: notePat, ...(noteSeq.length > 0 && noteSeq.every(v => v === 1) ? {} : { _notes: noteSeq }) })
     },
     stepProb:   (probs)  => cp({ ...desc, _stepProb: validateStepProb(probs) }),
     stretch:    (bars)   => cp({ ...desc, _stretch:  validateStretch(bars) }),
