@@ -158,6 +158,32 @@ const trimTail = (ctx: BaseAudioContext, samples: Float32Array): RenderedBuffer 
 
 // --- Backend context factory ---
 
+type OfflineRender<T> = {
+  readonly startRendering: () => Promise<T | null>
+  oncomplete: unknown
+}
+
+/**
+ * Render an offline context and wait for its buffer.
+ *
+ * node-web-audio-api can resolve `startRendering()` with `null` just before its
+ * `complete` event delivers the buffer, so the event is the fallback.
+ *
+ * @param context - Offline context with everything already scheduled.
+ * @returns The rendered buffer.
+ *
+ * @example
+ * ```ts
+ * const buffer = await renderToBuffer(new OfflineAudioContext(1, 44100, 44100))
+ * ```
+ */
+export const renderToBuffer = async <T>(context: OfflineRender<T>): Promise<T> => {
+  const completed = new Promise<T>(resolve => {
+    context.oncomplete = (event: { readonly renderedBuffer: T }) => { resolve(event.renderedBuffer) }
+  })
+  return await context.startRendering() ?? await completed
+}
+
 const createBackendContext = (ctx: BaseAudioContext, seed = 0): BackendContext => {
   const destination = wrapNode(ctx.destination as unknown as WebAudioNode)
   // HARDWARE BOUNDARY: mutable PRNG state — noise buffers are audio hardware output;
@@ -499,7 +525,7 @@ const createBackendContext = (ctx: BaseAudioContext, seed = 0): BackendContext =
     renderOffline: async ({ duration, seed: renderSeed, render }) => {
       const offline = new OfflineAudioContext(1, Math.max(1, Math.ceil(duration * ctx.sampleRate)), ctx.sampleRate)
       render(createBackendContext(offline, renderSeed))
-      const rendered = await offline.startRendering()
+      const rendered = await renderToBuffer(offline)
       return trimTail(ctx, rendered.getChannelData(0))
     },
 
@@ -562,7 +588,7 @@ export const createOfflineContext = (options: {
   )
   return {
     ...createBackendContext(raw),
-    startRendering: () => raw.startRendering() as Promise<{
+    startRendering: () => renderToBuffer(raw) as Promise<{
       readonly length: number
       readonly sampleRate: number
       readonly numberOfChannels: number
