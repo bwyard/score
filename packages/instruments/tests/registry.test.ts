@@ -167,6 +167,7 @@ const throwingCtx = {
   decodeAudio:      () => Promise.resolve({ getChannelData: () => new Float32Array(0) }),
   suspend:          () => Promise.resolve(),
   resume:           () => Promise.resolve(),
+  renderOffline: () => Promise.resolve({ duration: 1, length: 44100, sampleRate: 44100, numberOfChannels: 1, peak: 1 }),
   close:            () => Promise.resolve(),
 } as unknown as ScoreAudioContext
 
@@ -190,6 +191,7 @@ const mockCtx = {
   decodeAudio:      () => Promise.resolve({ getChannelData: () => new Float32Array(0) }),
   suspend:          () => Promise.resolve(),
   resume:           () => Promise.resolve(),
+  renderOffline: () => Promise.resolve({ duration: 1, length: 44100, sampleRate: 44100, numberOfChannels: 1, peak: 1 }),
   close:            () => Promise.resolve(),
 } as unknown as ScoreAudioContext
 

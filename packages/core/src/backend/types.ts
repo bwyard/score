@@ -106,6 +106,14 @@ export type BackendBufferSourceNode = BackendNode & {
   readonly loop: boolean
   readonly setLoop: (loop: boolean) => void
   readonly setPlaybackRate: (rate: number, time?: number) => void
+  /** Fires once after playback has finished. Use to disconnect nodes and prevent leaks. */
+  onended: ((event: Event) => void) | null
+}
+
+/** A buffer produced by {@link BackendContext.renderOffline}. */
+export type RenderedBuffer = BackendBuffer & {
+  /** Highest absolute sample value. `0` means the render was silent. */
+  readonly peak: number
 }
 
 export type FilterType = 'lowpass' | 'highpass' | 'bandpass' | 'notch' | 'allpass' | 'peaking' | 'lowshelf' | 'highshelf'
@@ -207,6 +215,29 @@ export type BackendContext = {
   readonly createStereoPanner: (props?: {
     pan?: number
   }) => BackendStereoPannerNode
+  /**
+   * Render a short sound to a mono buffer without playing it.
+   * Trailing silence is trimmed, so `duration` is an upper limit.
+   *
+   * @example
+   * ```ts
+   * const hit = await context.renderOffline({
+   *   duration: 1,
+   *   render: target => {
+   *     const kick = createKick808(target)
+   *     kick.connect(target.destination)
+   *     kick.trigger(0)
+   *   },
+   * })
+   * ```
+   */
+  readonly renderOffline: (options: {
+    /** Longest sound to capture, in seconds. */
+    readonly duration: number
+    /** Seed for noise created while rendering. Default `0`. */
+    readonly seed?: number
+    readonly render: (context: BackendRenderContext) => void
+  }) => Promise<RenderedBuffer>
   readonly suspend: () => Promise<void>
   readonly resume: () => Promise<void>
   readonly close: () => Promise<void>
@@ -238,6 +269,9 @@ export type BackendAnalyserNode = BackendNode & {
   /** Copies the current waveform (time-domain) data into the provided Float32Array. */
   readonly getFloatTimeDomainData: (array: Float32Array) => void
 }
+
+/** The context passed to a {@link BackendContext.renderOffline} callback. */
+export type BackendRenderContext = BackendContext
 
 // --- Backend provider ---
 

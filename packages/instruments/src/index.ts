@@ -102,6 +102,9 @@ export const DEFAULT_KICK_PATTERN  = [1,0,0,0, 1,0,0,0, 1,0,0,0, 1,0,0,0] as con
 export const DEFAULT_SNARE_PATTERN = [0,0,0,0, 1,0,0,0, 0,0,0,0, 1,0,0,0] as const
 export const DEFAULT_HIHAT_PATTERN = [1,0,1,0, 1,0,1,0, 1,0,1,0, 1,0,1,0] as const
 
+/** Pre-rendered takes per noise-based drum, so repeated hits do not sound identical. */
+const NOISE_VARIATIONS = 4
+
 // ── INSTRUMENT_REGISTRY ───────────────────────────────────────────────────────
 //
 // One entry = one instrument. The engine derives all classification sets from this.
@@ -113,17 +116,17 @@ export const INSTRUMENT_REGISTRY = Object.freeze({
 
   // ── Drums — Model A ─────────────────────────────────────────────────────────
   'kick':         { factory: createGenericKick,      dispatchModel: 'A' as DispatchModel, volumeRouting: 'percussion' as VolumeRouting, defaultPattern: DEFAULT_KICK_PATTERN  },
-  'snare':        { factory: createGenericSnare,     dispatchModel: 'A' as DispatchModel, volumeRouting: 'percussion' as VolumeRouting, defaultPattern: DEFAULT_SNARE_PATTERN },
-  'hihat':        { factory: createGenericHihat,     dispatchModel: 'A' as DispatchModel, volumeRouting: 'percussion' as VolumeRouting, defaultPattern: DEFAULT_HIHAT_PATTERN },
+  'snare':        { factory: createGenericSnare,     dispatchModel: 'A' as DispatchModel, volumeRouting: 'percussion' as VolumeRouting, defaultPattern: DEFAULT_SNARE_PATTERN, variations: NOISE_VARIATIONS },
+  'hihat':        { factory: createGenericHihat,     dispatchModel: 'A' as DispatchModel, volumeRouting: 'percussion' as VolumeRouting, defaultPattern: DEFAULT_HIHAT_PATTERN, variations: NOISE_VARIATIONS },
   'kick808':      { factory: createKick808,           dispatchModel: 'A' as DispatchModel, volumeRouting: 'percussion' as VolumeRouting, defaultPattern: DEFAULT_KICK_PATTERN  },
-  'kick909':      { factory: createKick909,           dispatchModel: 'A' as DispatchModel, volumeRouting: 'percussion' as VolumeRouting, defaultPattern: DEFAULT_KICK_PATTERN  },
+  'kick909':      { factory: createKick909,           dispatchModel: 'A' as DispatchModel, volumeRouting: 'percussion' as VolumeRouting, defaultPattern: DEFAULT_KICK_PATTERN, variations: NOISE_VARIATIONS  },
   'hihat808':     { factory: createHihat808,          dispatchModel: 'A' as DispatchModel, volumeRouting: 'percussion' as VolumeRouting, defaultPattern: DEFAULT_HIHAT_PATTERN },
   'hihatopen808': { factory: createHihatOpen808,      dispatchModel: 'A' as DispatchModel, volumeRouting: 'percussion' as VolumeRouting, defaultPattern: DEFAULT_HIHAT_PATTERN },
-  'snare909':      { factory: createSnare909,       dispatchModel: 'A' as DispatchModel, volumeRouting: 'percussion' as VolumeRouting, defaultPattern: DEFAULT_SNARE_PATTERN },
-  'clap909':       { factory: createClap909,        dispatchModel: 'A' as DispatchModel, volumeRouting: 'percussion' as VolumeRouting, defaultPattern: DEFAULT_SNARE_PATTERN },
+  'snare909':      { factory: createSnare909,       dispatchModel: 'A' as DispatchModel, volumeRouting: 'percussion' as VolumeRouting, defaultPattern: DEFAULT_SNARE_PATTERN, variations: NOISE_VARIATIONS },
+  'clap909':       { factory: createClap909,        dispatchModel: 'A' as DispatchModel, volumeRouting: 'percussion' as VolumeRouting, defaultPattern: DEFAULT_SNARE_PATTERN, variations: NOISE_VARIATIONS },
   'cowbell808':    { factory: createCowbell808,     dispatchModel: 'A' as DispatchModel, volumeRouting: 'percussion' as VolumeRouting, defaultPattern: DEFAULT_HIHAT_PATTERN },
   'kickHardstyle': { factory: createKickHardstyle,  dispatchModel: 'A' as DispatchModel, volumeRouting: 'percussion' as VolumeRouting, defaultPattern: DEFAULT_KICK_PATTERN  },
-  'kickHardcore':  { factory: createKickHardcore,   dispatchModel: 'A' as DispatchModel, volumeRouting: 'percussion' as VolumeRouting, defaultPattern: DEFAULT_KICK_PATTERN  },
+  'kickHardcore':  { factory: createKickHardcore,   dispatchModel: 'A' as DispatchModel, volumeRouting: 'percussion' as VolumeRouting, defaultPattern: DEFAULT_KICK_PATTERN, variations: NOISE_VARIATIONS  },
 
   // ── Synth — Model B ──────────────────────────────────────────────────────────
   'synth':        { factory: createGenericSynth,     dispatchModel: 'B'         as DispatchModel, volumeRouting: 'melodic' as VolumeRouting },

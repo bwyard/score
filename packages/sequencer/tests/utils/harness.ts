@@ -68,6 +68,7 @@ export const mockContext = (): MockContext => {
       stop: (_time?: number) => {},
       loop: false,
       setLoop: (_loop: boolean) => {},
+      onended: null,
       setPlaybackRate: (_rate: number, _time?: number) => {},
     }),
     createFilter: (_props?: {
@@ -125,6 +126,7 @@ export const mockContext = (): MockContext => {
     }),
     suspend: () => Promise.resolve(),
     resume: () => Promise.resolve(),
+    renderOffline: () => Promise.resolve({ duration: 1, length: 44100, sampleRate: 44100, numberOfChannels: 1, peak: 1 }),
     close: () => Promise.resolve(),
   } satisfies MockContext
 
