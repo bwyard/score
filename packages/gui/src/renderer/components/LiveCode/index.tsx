@@ -1017,7 +1017,7 @@ const styles = {
     alignItems: 'flex-start',
   },
   mixerEmpty: {
-    color:      '#3a3a46',
+    color:      '#808090',
     fontSize:   '0.75rem',
     fontFamily: "'JetBrains Mono', monospace",
     padding:    '8px',
