@@ -11,9 +11,27 @@ const prngNext = (seed: number): [number, number] => {
   return [((t ^ (t >>> 14)) >>> 0) / 0x100000000, s]
 }
 
+const STEPS_PER_BAR = 16
+
+/** A pattern's own steps, however far along it `position` is. */
+const valueAt = <T>(pattern: PatternInput<T>, position: number, seed?: number): T =>
+  Array.isArray(pattern)
+    ? pattern[position % pattern.length] as T
+    : pattern(position % STEPS_PER_BAR, Math.floor(position / STEPS_PER_BAR), seed)
+
+/** Read a pattern `n` times faster. Counted from the start of the song, so slow patterns cross bar lines. */
+const atSpeed = <T>(n: number, pattern: PatternInput<T>): PatternFn<T> =>
+  (step, bar, seed) => {
+    const now = bar * STEPS_PER_BAR + step
+    const position = Math.ceil(now * n - 1e-9)
+    return position < (now + 1) * n - 1e-9 ? valueAt(pattern, position, seed) : 0 as T
+  }
+
 /**
  * Double (or multiply) the playback speed of a pattern.
  * Each step plays `n` times faster — a 4/4 kick becomes a rapid 16th-note fill.
+ *
+ * The result stays on the 16th-note grid, so steps that would fall between two 16ths are left out.
  *
  * @param n - Speed multiplier. `2` = double time, `4` = quadruple time. Must be \> 0.
  * @param pattern - Source pattern as an array or step function.
@@ -29,18 +47,14 @@ const prngNext = (seed: number): [number, number] => {
  * @see {@link every} — apply fast conditionally per bar
  */
 export const fast = <T>(n: number, pattern: PatternInput<T>): PatternFn<T> =>
-  (step: number, bar: number) => {
-    const arr = Array.isArray(pattern)
-      ? pattern
-      : resolvePattern(pattern, Math.ceil(16 / n), bar)
-    return arr[(step * n) % arr.length] as T
-  }
+  atSpeed(n, pattern)
 
 /**
  * Halve (or divide) the playback speed of a pattern.
- * Each step lasts `n` times longer — a driving 8th-note bass becomes a slow half-time groove.
+ * The gaps between hits get `n` times longer — a driving 8th-note bass becomes a slow half-time groove.
+ * A one-bar pattern takes `n` bars. Every hit still sounds once.
  *
- * @param n - Speed divisor. `2` = half time (each step doubled), `4` = quarter time. Must be \> 0.
+ * @param n - Speed divisor. `2` = half time, `4` = quarter time. Must be \> 0.
  * @param pattern - Source pattern as an array or step function.
  * @returns A step function playing the pattern at `1/n` speed.
  *
@@ -53,14 +67,8 @@ export const fast = <T>(n: number, pattern: PatternInput<T>): PatternFn<T> =>
  * @see {@link fast} — the inverse: multiply the speed
  * @see {@link every} — apply slow conditionally per bar
  */
-export const slow = <T>(n: number, pattern: PatternInput<T>): PatternFn<T> => {
-  const baseLen = Array.isArray(pattern) ? pattern.length : 16
-  return (step: number, bar: number) => {
-    const expanded = resolvePattern(pattern, baseLen, bar)
-    const slowStep = Math.floor(step / n) % expanded.length
-    return expanded[slowStep] as T
-  }
-}
+export const slow = <T>(n: number, pattern: PatternInput<T>): PatternFn<T> =>
+  atSpeed(1 / n, pattern)
 
 /**
  * Reverse a pattern — plays it backwards from last step to first.
@@ -79,8 +87,8 @@ export const slow = <T>(n: number, pattern: PatternInput<T>): PatternFn<T> => {
  * @see {@link every} — apply rev conditionally per bar
  */
 export const rev = <T>(pattern: PatternInput<T>): PatternFn<T> =>
-  (step: number, bar: number) => {
-    const arr = resolvePattern(pattern, Array.isArray(pattern) ? pattern.length : 16, bar)
+  (step: number, bar: number, seed?: number) => {
+    const arr = resolvePattern(pattern, Array.isArray(pattern) ? pattern.length : 16, bar, seed)
     return arr[arr.length - 1 - (step % arr.length)] as T
   }
 
@@ -111,9 +119,9 @@ export const every = <T>(
   transform: (p: PatternInput<T>) => PatternInput<T>,
   pattern: PatternInput<T>,
 ): PatternFn<T> =>
-  (step: number, bar: number) => {
+  (step: number, bar: number, seed?: number) => {
     const active = bar % n === 0 ? transform(pattern) : pattern
-    const arr = resolvePattern(active, Array.isArray(active) ? (active as T[]).length : 16, bar)
+    const arr = resolvePattern(active, Array.isArray(active) ? active.length : 16, bar, seed)
     return arr[step % arr.length] as T
   }
 
@@ -128,11 +136,8 @@ export const every = <T>(
  *
  * @example
  * ```ts
- * // Hi-hat with 30% chance of dropping each hit — loose, live feel
+ * // Hi-hats with 30% of the hits missing
  * const hat = HiHat({ pattern: degrade(0.3, [1, 1, 1, 1]) })
- *
- * // Clap that becomes more sparse over time using every()
- * const clap = Clap({ pattern: every(8, p => degrade(0.5, p), [0, 0, 1, 0]) })
  * ```
  *
  * @see {@link every} — apply transforms conditionally per bar
@@ -171,8 +176,8 @@ export const degrade = (probability: number, pattern: PatternInput): PatternFn<n
  * @see {@link stack} — combine two patterns at the same position
  */
 export const shift = <T>(n: number, pattern: PatternInput<T>): PatternFn<T> =>
-  (step: number, bar: number) => {
-    const arr = resolvePattern(pattern, Array.isArray(pattern) ? pattern.length : 16, bar)
+  (step: number, bar: number, seed?: number) => {
+    const arr = resolvePattern(pattern, Array.isArray(pattern) ? pattern.length : 16, bar, seed)
     return arr[((step - n) % arr.length + arr.length) % arr.length] as T
   }
 
@@ -206,12 +211,12 @@ export const shift = <T>(n: number, pattern: PatternInput<T>): PatternFn<T> =>
 export const stack = <T extends number | string>(
   ...patterns: PatternInput<T>[]
 ): PatternFn<T> =>
-  (step: number, bar: number): T => {
+  (step: number, bar: number, seed?: number): T => {
     const maxLen = patterns.reduce(
       (m, p) => Math.max(m, Array.isArray(p) ? p.length : 16), 16
     )
     for (const pat of patterns) {
-      const arr = resolvePattern(pat, Array.isArray(pat) ? pat.length : maxLen, bar)
+      const arr = resolvePattern(pat, Array.isArray(pat) ? pat.length : maxLen, bar, seed)
       const val = arr[step % arr.length]
       if (val !== undefined && val !== 0 && val !== '') return val
     }

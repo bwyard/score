@@ -19,11 +19,9 @@ import { parseFlags } from '../flags.js'
 
 const GREEN  = '\x1b[32m'
 const CYAN   = '\x1b[36m'
-const YELLOW = '\x1b[33m'
 const RESET  = '\x1b[0m'
 
 const log  = (msg: string): void => { console.log(`${GREEN}Score:${RESET} ${msg}`) }
-const warn = (msg: string): void => { console.log(`${YELLOW}Score:${RESET} ${msg}`) }
 
 const loadSong = async (resolved: string, trust: boolean): Promise<SongDefinition> => {
   if (!trust) validateSongFile(resolved)
@@ -148,13 +146,6 @@ export const exportSong = async (args: string[]): Promise<void> => {
   const secs  = Math.round(durationSec % 60)
 
   log(`Rendering ${String(totalBars)} bars (~${String(mins)}:${String(secs).padStart(2, '0')}) at ${String(sampleRate)} Hz...`)
-
-  if (song.tracks.some(t => {
-    const d = 'instrumentType' in t ? t : t.component
-    return 'instrumentType' in d && (d.instrumentType === 'theremin' || d.instrumentType === 'sax')
-  })) {
-    warn('Theremin and Sax are continuous instruments and will not be included in the export.')
-  }
 
   const buffer = await renderSong(song, { bars: totalBars, sampleRate })
   const wav    = encodeWav(buffer)

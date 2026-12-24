@@ -76,17 +76,17 @@ export const createMixer = (
 
   // Solo state management — pure function over the channels array; side effects are
   // setMuteGain calls which are the intentional audio-graph boundary.
-  const updateSoloState = (channels: ReadonlyArray<ReturnType<typeof createChannel>>): void => {
+  const updateSoloState = (channels: ReadonlyArray<ReturnType<typeof createChannel>>, time?: number): void => {
     const anySoloed = channels.some((ch) => ch.solo)
     for (const ch of channels) {
-      ch.setMuteGain(anySoloed ? (ch.solo ? (ch.mute ? 0 : 1) : 0) : (ch.mute ? 0 : 1))
+      ch.setMuteGain(anySoloed ? (ch.solo ? (ch.mute ? 0 : 1) : 0) : (ch.mute ? 0 : 1), time)
     }
   }
 
   // Create initial channels
   if (props?.channels) {
     for (const chProps of props.channels) {
-      const ch = createChannel(context, chProps, () => { updateSoloState(state.channels); })
+      const ch = createChannel(context, chProps, time => { updateSoloState(state.channels, time); })
       ch.connect(masterGain)
       state.channels.push(ch)
     }
@@ -133,7 +133,7 @@ export const createMixer = (
     },
 
     addChannel: (channelProps?: ChannelProps) => {
-      const ch = createChannel(context, channelProps, () => { updateSoloState(state.channels); })
+      const ch = createChannel(context, channelProps, time => { updateSoloState(state.channels, time); })
       // Route to group bus if groupId is specified and the group exists; else masterGain
       const targetGroup = channelProps?.groupId
         ? state.groups.find((g) => g.id === channelProps.groupId)

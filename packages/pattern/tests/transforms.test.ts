@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
-import { slow, rev, every, degrade, shift, humanize } from '../src/transforms.js'
+import { fast, slow, rev, every, degrade, shift, humanize } from '../src/transforms.js'
 import { resolvePattern } from '../src/types.js'
+import type { PatternFn } from '../src/types.js'
 
 describe('resolvePattern', () => {
   it('resolvePattern with array returns same array', () => {
@@ -97,11 +98,32 @@ describe('shift', () => {
 })
 
 describe('slow', () => {
-  it('slow(2) halves the playback speed', () => {
-    const pat = [1, 0, 1, 0]
-    const slowFn = slow(2, pat)
-    // Each pattern value repeats twice
-    expect([0, 1, 2, 3].map(s => slowFn(s, 0))).toEqual([1, 1, 0, 0])
+  const bar = (pattern: PatternFn<number>, n = 0) => Array.from({ length: 16 }, (_, step) => pattern(step, n)).join('')
+
+  it('leaves twice the gap and plays every hit once', () => {
+    expect(bar(slow(2, [1, 0, 1, 0]))).toBe('1000100010001000')
+  })
+
+  it('continues over the bar line', () => {
+    const early = [1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]
+    expect([0, 1, 2].map(n => bar(slow(2, early), n))).toEqual(['1010000000000000', '0000000000000010', '1010000000000000'])
+  })
+})
+
+describe('fast', () => {
+  const bar = (pattern: PatternFn<number>, n = 0) => Array.from({ length: 16 }, (_, step) => pattern(step, n)).join('')
+
+  it('reads the pattern n times as fast', () => {
+    expect(bar(fast(2, [1, 0, 0, 0]))).toBe('1010101010101010')
+  })
+
+  it('stays on the grid between whole speeds', () => {
+    expect(bar(fast(1.5, [1, 0, 0]))).toBe('1010101010101010')
+  })
+
+  it('passes the bar and the seed on to a function', () => {
+    const seen = fast(2, (step: number, at: number, seed?: number) => step + at * 100 + (seed ?? 0) * 10_000)
+    expect([seen(0, 1, 3), seen(8, 1, 3)]).toEqual([30_200, 30_300])
   })
 })
 

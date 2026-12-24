@@ -15,6 +15,8 @@ export type TransportProps = {
   readonly timeSignature?: readonly [number, number]
   /** Subdivision ticks per beat. Defaults to `4`. */
   readonly ticksPerBeat?: number
+  /** How far ahead of the audio time ticks are scheduled, in seconds. Defaults to the clock's. */
+  readonly scheduleAheadSec?: number
 }
 
 /**
@@ -120,6 +122,7 @@ export const createTransport = (context: ClockContext, props?: TransportProps): 
   const clock = createClock(context, {
     bpm: props?.bpm ?? 120,
     ticksPerBeat,
+    ...(props?.scheduleAheadSec !== undefined ? { scheduleAheadSec: props.scheduleAheadSec } : {}),
   })
 
   clock.onTick((time: number): void => {
