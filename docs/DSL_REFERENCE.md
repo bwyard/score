@@ -684,6 +684,8 @@ Snare().every(2, p => p.map(v => v ? 0 : 1))
 
 #### `.apply(fn)` — WIRED
 
+The function runs once for each bar, and once while the song loads: if it fails there, the song is refused and the one before it plays on. If it fails in a later bar, that bar plays unchanged and the error is printed once. `.mapNotes()`, `.every()` and patterns that are functions do the same, except that such a pattern rests.
+
 Your own pattern transform, asked again in every bar.
 
 ```ts
@@ -700,6 +702,8 @@ Kick(4).apply((p, ctx) => ctx.bar % 4 === 3 ? p.map((hit, i) => i >= 12 ? 1 : hi
 ---
 
 #### `.mapNotes(fn)` — WIRED
+
+An empty list is a rest. A function that fails is treated as in `.apply()`.
 
 Your own change of the notes, asked again in every bar.
 
@@ -1241,7 +1245,7 @@ solo(): T
 
 #### `.chokeGroup(name)` — WIRED
 
-Assign to a choke group — hits from any part in the same group cut each other off.
+Assign to a choke group — hits from any part in the same group cut each other off. Parts that hit at the same moment sound together, and a part that is muted, or silenced by a solo, cuts nothing.
 
 ```ts
 chokeGroup(name: string): T

@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { createStepSequencer } from '../src/stepSequencer.js'
+import type { StepSequencerProps } from '../src/stepSequencer.js'
 import { createTransport } from '../src/transport.js'
 import type { Transport } from '../src/transport.js'
 import type { Position, TickPosition } from '../src/types.js'
@@ -426,5 +427,26 @@ describe('createStepSequencer — stretch', () => {
     // 6 ticks with stretch=3 → 2 steps
     for (let i = 0; i < 6; i++) fireTick()
     expect(fired).toEqual([0, 1])
+  })
+})
+
+describe('valueAt', () => {
+  const settings: ReadonlyArray<[string, Omit<StepSequencerProps, 'pattern'>]> = [
+    ['a list', {}],
+    ['a mask', { mask: [1, 0, 1] }],
+    ['chance', { stepProb: [0.5], seed: 3 }],
+    ['dropped steps', { degrade: 0.5, seed: 3 }],
+    ['every other cycle', { every: { n: 2, transform: (p: number[]) => [...p].reverse() } }],
+    ['half speed', { stretch: 2, mask: (step: number, bar: number) => (step + bar) % 3 === 0 ? 1 : 0 }],
+  ]
+
+  it.each(settings)('gives what was played, asked in any order: %s', (_name, props) => {
+    const { transport, fireTick } = makeMockTransport()
+    const heard = new Map<number, number>()
+    const sequencer = createStepSequencer(transport, { pattern: [1, 2, 3, 4, 5], ...props }, value => { heard.set(sequencer.currentStep - 1, value) })
+    Array.from({ length: 96 }, (_, i) => { fireTick({ bar: Math.floor(i / 16) }) })
+    const steps = Array.from({ length: sequencer.currentStep }, (_, i) => i)
+    expect(heard.size).toBeGreaterThan(0)
+    expect([...steps].reverse().map(step => sequencer.valueAt(step)).reverse()).toEqual(steps.map(step => heard.get(step)))
   })
 })

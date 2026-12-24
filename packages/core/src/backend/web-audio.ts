@@ -356,7 +356,8 @@ const createBackendContext = (ctx: BaseAudioContext, seed = 0): BackendContext =
           source.playbackRate.linearRampToValueAtTime(rate, t + MIN_RAMP)
         },
         start: (time?: number, offset?: number, duration?: number) => {
-          source.start(time, offset, duration)
+          // Between two samples a recording loses its highs, so some hits of a hat would be duller than others.
+          source.start(time === undefined ? undefined : Math.round(time * ctx.sampleRate) / ctx.sampleRate, offset, duration)
         },
         stop: (time?: number) => {
           source.stop(time)

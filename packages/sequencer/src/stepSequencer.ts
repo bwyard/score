@@ -78,6 +78,13 @@ export type StepSequencer<T = number> = {
   readonly setPattern: (pattern: PatternInput<T>) => void
   /** Number of steps reached, counted from the start of the song. */
   readonly currentStep: number
+  /**
+   * What a step plays, as it was or will be played.
+   *
+   * @param step - Step counted from the start of the song.
+   * @returns Its value, or nothing when a mask or chance leaves it out.
+   */
+  readonly valueAt: (step: number) => T | undefined
   /** Reset the step counter to zero. The transport subscription remains active. */
   readonly dispose: () => void
 }
@@ -162,42 +169,43 @@ export const createStepSequencer = <T = number>(
     return state.chance.roll
   }
 
+  const ticksPerStep = props.stretch !== undefined ? Math.max(1, Math.round(props.stretch)) : 1
+
+  // A stretched pattern is in a bar of its own.
+  const patternBarOf = (step: number, bar: number): number => ticksPerStep === 1 ? bar : Math.floor(step / STEPS_PER_BAR)
+
+  const isDropped = (place: number, bar: number): boolean => {
+    if (props.degrade === undefined || props.degrade <= 0) return false
+    return prngNext(((place * 1237 + bar * 4567) ^ (props.seed ?? 0)) >>> 0)[0] < props.degrade
+  }
+
+  const isMasked = (place: number, patternBar: number): boolean => {
+    if (props.mask === undefined) return false
+    return !(Array.isArray(props.mask) ? props.mask[place % props.mask.length] : props.mask(place, patternBar, props.seed))
+  }
+
+  const isUnlucky = (step: number, place: number): boolean =>
+    props.stepProb !== undefined && rollFor(step) >= (props.stepProb[place % props.stepProb.length] ?? 1)
+
+  const plays = (step: number, bar: number): boolean => {
+    const place = step % state.steps
+    return !isDropped(place, bar) && !isMasked(place, patternBarOf(step, bar)) && !isUnlucky(step, place)
+  }
+
+  const valueIn = (step: number, bar: number): T => {
+    const patternBar = patternBarOf(step, bar)
+    return valueOf(patternIn(Math.floor(step / state.steps), patternBar), step % state.steps, patternBar)
+  }
+
   transport.onTick((position): void => {
-    const ticksPerStep = props.stretch !== undefined ? Math.max(1, Math.round(props.stretch)) : 1
     if (position.index % ticksPerStep !== 0) return
 
     const step = position.index / ticksPerStep
     const currentStepNumber = step % state.steps
-    // A stretched pattern is in a bar of its own.
-    const patternBar = ticksPerStep === 1 ? position.bar : Math.floor(step / STEPS_PER_BAR)
     state.step = step + 1
 
-    // Degrade — seeded per-step probability drop. Step counter advances even when dropped.
-    if (props.degrade !== undefined && props.degrade > 0) {
-      const degradeSeed = ((currentStepNumber * 1237 + position.bar * 4567) ^ (props.seed ?? 0)) >>> 0
-      const [rand] = prngNext(degradeSeed)
-      if (rand < props.degrade) return
-    }
-
-    // Mask gate — skip step if mask value is falsy at this step
-    const maskAllow = (() => {
-      if (props.mask === undefined) return true
-      if (Array.isArray(props.mask)) {
-        const idx = currentStepNumber % props.mask.length
-        return Boolean(props.mask[idx])
-      }
-      return Boolean(props.mask(currentStepNumber, patternBar, props.seed))
-    })()
-
-    // StepProb gate — seeded roll per step
-    const probAllow = (() => {
-      if (props.stepProb === undefined) return true
-      const threshold = props.stepProb[currentStepNumber % props.stepProb.length] ?? 1
-      return rollFor(step) < threshold
-    })()
-
-    if (maskAllow && probAllow) {
-      const value = valueOf(patternIn(Math.floor(step / state.steps), patternBar), currentStepNumber, patternBar)
+    if (plays(step, position.bar)) {
+      const value = valueIn(step, position.bar)
 
       // Swing — delay odd steps by a fraction of a tick duration
       const ticksPerBeat = props.ticksPerBeat ?? 4
@@ -243,6 +251,11 @@ export const createStepSequencer = <T = number>(
     },
 
     get currentStep() { return state.step },
+
+    valueAt: (step: number): T | undefined => {
+      const bar = Math.floor(step * ticksPerStep / STEPS_PER_BAR)
+      return plays(step, bar) ? valueIn(step, bar) : undefined
+    },
 
     dispose: (): void => {
       // Reset state — transport owns the tick subscription lifecycle

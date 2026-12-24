@@ -43,7 +43,8 @@ type SendEntry = {
  * `const` binding — the object identity never changes, only its properties.
  * Property mutation is the hardware-boundary exception (engine layer only).
  */
-const OPENS_BEFORE = 0.01
+// As long as a change of gain takes, so a mute is complete when its bar starts.
+const SWITCHES_BEFORE = 0.01
 
 type ChannelState = {
   mute: boolean
@@ -196,8 +197,10 @@ export const createChannel = (
     setMuteGain: (value: number, time?: number) => {
       if (state.muteGain === value) return
       state.muteGain = value
-      // Open just before the time, so the first hit after it keeps its attack.
-      muteGain.setGain(value, time !== undefined && value > 0 ? Math.max(0, time - OPENS_BEFORE) : time)
+      // By hand: this also undoes a mute that waits for the next bar.
+      if (time === undefined) muteGain.cancelScheduledValues(context.currentTime)
+      // Just before the time: the first hit after it keeps its attack, or is not heard at all.
+      muteGain.setGain(value, time === undefined ? undefined : Math.max(0, time - SWITCHES_BEFORE))
     },
 
     scheduleFade: (from: number, to: number, startTime: number, endTime: number) => {

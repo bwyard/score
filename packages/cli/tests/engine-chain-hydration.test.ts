@@ -268,7 +268,7 @@ describe('engine — chain API hydration', () => {
 
   it('_every maps to props.every with transform field (not fn)', () => {
     // Chain API uses _every.fn; engine maps it to props.every.transform
-    const transformFn = (p: number[]) => p
+    const transformFn = (p: number[]) => [...p].reverse()
     const part = createPart({
       instrumentType: 'kick',
       _every: { n: 2, fn: transformFn },
@@ -276,9 +276,9 @@ describe('engine — chain API hydration', () => {
     })
     const desc = partToInstrumentDescriptor(part)
     const props = desc.props as Record<string, unknown>
-    const every = props['every'] as { n: number; transform: unknown }
+    const every = props['every'] as { n: number; transform: (p: number[]) => number[] }
     expect(every.n).toBe(2)
-    expect(every.transform).toBe(transformFn)
+    expect(every.transform([1, 0, 0])).toEqual([0, 0, 1])
   })
 
   it('_stretch maps to props.stretch', () => {

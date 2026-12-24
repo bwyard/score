@@ -4,7 +4,7 @@
 // Worked out sample by sample, because audio nodes cannot feed back faster than every 128 samples: such a
 // loop is out of tune above 370 Hz.
 
-import type { AudioComponent, BackendBufferSourceNode, ScoreAudioContext, ScoreAudioNode } from '@score/core'
+import type { AudioComponent, BackendBuffer, BackendBufferSourceNode, ScoreAudioContext, ScoreAudioNode } from '@score/core'
 import { prngNext, uid } from '@score/core'
 
 /**
@@ -103,6 +103,22 @@ export const pluckedString = (shape: StringShape, sampleRate: number): Float32Ar
   return samples.map((x, now) => x / state.loudest * Math.min(1, (samples.length - now) / fade))
 }
 
+const MOST_STRINGS = 64
+
+// HARDWARE BOUNDARY — strings that were plucked before. Working one out can take longer than a tick.
+const known = new WeakMap<ScoreAudioContext, Map<string, BackendBuffer>>()
+
+const stringOn = (context: ScoreAudioContext, shape: StringShape): BackendBuffer => {
+  const strings = known.get(context) ?? new Map<string, BackendBuffer>()
+  known.set(context, strings)
+  const key = [shape.frequency, shape.feedback, shape.burstDuration].join(' ')
+  const buffer = strings.get(key) ?? context.createBuffer(pluckedString(shape, context.sampleRate))
+  const [oldest] = strings.keys()
+  if (oldest !== undefined && !strings.has(key) && strings.size >= MOST_STRINGS) strings.delete(oldest)
+  strings.set(key, buffer)
+  return buffer
+}
+
 // HARDWARE BOUNDARY — the string that sounds now, and the pitch of the next one.
 type StringState = { source: BackendBufferSourceNode | undefined; playing: number; frequency: number }
 
@@ -150,7 +166,7 @@ export const createPluck = (
       const at = time ?? context.currentTime
       silence(at)
       const { frequency } = state
-      const source = context.createBufferSource(context.createBuffer(pluckedString({ frequency, feedback, burstDuration }, context.sampleRate)))
+      const source = context.createBufferSource(stringOn(context, { frequency, feedback, burstDuration }))
       source.connect(outputGain)
       source.start(at)
       source.onended = () => { try { source.disconnect() } catch { /* already disconnected */ } }

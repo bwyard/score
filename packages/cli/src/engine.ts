@@ -50,7 +50,7 @@ import type { PatternInput, Position } from '@score/sequencer'
 import { resolveFreq } from '@score/dsl'
 import { ARPEGGIOS } from './arpeggio.js'
 import { effectsOf, secondsOf } from './effect-settings.js'
-import { notesOf, rhythmOf, withNotes } from './patterns.js'
+import { everyOf, notesOf, oneByOne, rhythmOf, withNotes } from './patterns.js'
 import { frequencyInScale } from './pitch.js'
 import { fadeLevel, isInRange, muteEnvelope } from './gating.js'
 import type {
@@ -96,15 +96,25 @@ const atTempo = (desc: EffectDescriptor, bpm: number): EffectDescriptor => {
   return { ...desc, props: { ...desc.props, time: seconds } }
 }
 
+type BuiltEffect = { readonly component: AudioComponent; readonly written: EffectDescriptor }
+
+/** Give an echo whose time is a note length the length that note has now. */
+const followTempo = (bpm: number) => ({ component, written }: BuiltEffect): void => {
+  const { time } = atTempo(written, bpm).props as { readonly time?: number }
+  if (time !== undefined && time !== (written.props as { readonly time?: unknown }).time) {
+    (component as { readonly setTime?: (seconds: number) => void }).setTime?.(time)
+  }
+}
+
 const buildEffectsChain = (
   ctx: ScoreAudioContext,
   descriptors: ReadonlyArray<EffectDescriptor> | undefined,
   bpm: number,
-): AudioComponent[] => {
+): ReadonlyArray<BuiltEffect> => {
   if (!descriptors || descriptors.length === 0) return []
   return descriptors.flatMap(d => {
     try {
-      return [hydrateEffect(ctx, atTempo(d, bpm))]
+      return [{ component: hydrateEffect(ctx, atTempo(d, bpm)), written: d }]
     } catch (err) {
       // Effect hydration failure — log and skip. One bad effect must not crash
       // the whole song boot. The channel will have a gap in its effects chain
@@ -180,6 +190,13 @@ const normalizeEnvelope = (part: PartDescriptor): CommonProps => {
   return { envelope: adsr, [key]: adsr }
 }
 
+const playedBy = (part: PartDescriptor, rhythm: PatternInput | undefined, notesIn: ReturnType<typeof notesOf>): PatternInput<number | string> | undefined => {
+  const { _notes: notes = [], _mapNotesFn: mapNotes, instrumentType } = part
+  if (notes.length === 0 || !hasPitchedSteps(instrumentType)) return rhythm
+  if (rhythm !== undefined) return withNotes(rhythm, notesIn, mapNotes === undefined)
+  return mapNotes !== undefined && MELODIC_VOICE_TYPES.has(instrumentType as InstrumentType) ? oneByOne(notesIn) : undefined
+}
+
 /**
  * Convert a chain-API {@link PartDescriptor} to an {@link InstrumentDescriptor} the engine can hydrate.
  *
@@ -194,9 +211,8 @@ export const partToInstrumentDescriptor = (
   const rhythm   = rhythmOf(part, settings)
   const notesIn  = notesOf(part, settings)
   const notes    = part._notes === undefined ? undefined : notesIn(0)
-  const playedPattern = rhythm !== undefined && notes?.length && hasPitchedSteps(part.instrumentType)
-    ? withNotes(rhythm, notesIn, part._mapNotesFn === undefined)
-    : rhythm
+  const playedPattern = playedBy(part, rhythm, notesIn)
+  const every = everyOf(part, playedPattern, settings)
   const effects = effectsOf(part)
 
   return {
@@ -240,7 +256,7 @@ export const partToInstrumentDescriptor = (
       // Runtime sequencer extras — mask/stepProb gate steps; every transforms per cycle; stretch slows rate
       ...(part._mask     !== undefined ? { mask:     part._mask     } : {}),
       ...(part._stepProb !== undefined ? { stepProb: part._stepProb } : {}),
-      ...(part._every    !== undefined ? { every: { n: part._every.n, transform: part._every.fn } } : {}),
+      ...(every          !== undefined ? { every                    } : {}),
       ...(part._stretch  !== undefined ? { stretch:  part._stretch  } : {}),
       ...(part._stutter  !== undefined ? { stutter:  part._stutter  } : {}),
       // Map _tone chain field → props.tone (Snare, Snare909 bandpass frequency)
@@ -780,23 +796,33 @@ const dispatchArp = (
   const pick  = ARPEGGIOS[props.mode ?? 'up'] ?? ARPEGGIOS['up']
   const rate  = props.rate ?? 1
 
-  if (notes.length === 0) {
+  if (notes.length === 0 && !('notesIn' in props)) {
     console.error('[score-engine] arp: notes array is empty — track skipped')
     return
   }
 
-  // HARDWARE BOUNDARY: mutable count of the hits so far
-  const arpState = { hits: 0 }
+  // HARDWARE BOUNDARY: remembers the count of hits up to a step. It is the same wherever the song started.
+  const arpState = { step: -1, hits: 0 }
+  const isHit = (val: number | string | undefined): boolean => (typeof val === 'string' ? resolveFreq(val) : val ?? 0) > 0
+  const times = Math.max(1, Math.ceil((props as { readonly stutter?: number }).stutter ?? 1))
+  const arriveAt = (step: number): void => {
+    if (step === arpState.step) return
+    const from = step > arpState.step ? arpState : { step: -1, hits: 0 }
+    const between = Array.from({ length: step - from.step - 1 }, (_, i) => sequencer.valueAt(from.step + 1 + i))
+    Object.assign(arpState, { step, hits: from.hits + times * between.filter(isHit).length })
+  }
 
   const defaultPattern = Array.from({ length: 16 }, () => 1)
   const rawPattern = props.pattern ?? defaultPattern
-  createStepSequencer(transport, { pattern: rawPattern, ...timing, ...seqPatternExtras(props as CommonProps) }, (val: number | string, _step, pos) => {
-    const active = typeof val === 'number' ? val : resolveFreq(val)
-    if (active <= 0) return
-    onHit(pos)
+  const sequencer = createStepSequencer<number | string>(transport, { pattern: rawPattern, ...timing, ...seqPatternExtras(props as CommonProps) }, (val, _step, pos) => {
+    if (!isHit(val)) return
+    arriveAt(sequencer.currentStep - 1)
     const notesNow = notesIn(pos.bar)
-    const note = notesNow[pick?.(Math.floor(arpState.hits / rate), notesNow.length, timing.seed ?? 0) ?? 0] ?? 'C4'
+    const place = Math.floor(arpState.hits / rate)
     arpState.hits += 1
+    if (notesNow.length === 0) return
+    onHit(pos)
+    const note = notesNow[pick?.(place, notesNow.length, timing.seed ?? 0) ?? 0] ?? 'C4'
     const baseFreq = resolveFreq(note)
     const freq = baseFreq > 0 ? applyPitchTransforms(baseFreq, props) : 0
     if (freq > 0) triggerSynth(ctx, pos.time, {
@@ -807,7 +833,10 @@ const dispatchArp = (
   })
 }
 
-/** How much louder a track got by an edit. Its old volume is already in its sound. */
+/**
+ * How much louder a track got by an edit. Its old volume is already in its sound.
+ * An edit that adds or takes away a volume needs a new engine, and counts as no change here.
+ */
 export const volumeChange = (before: InstrumentDescriptor, after: InstrumentDescriptor): number => {
   const volumeOf = ({ props }: InstrumentDescriptor): number | undefined => {
     const { volume, gain } = props as { readonly volume?: number; readonly gain?: number }
@@ -870,14 +899,19 @@ export const createScoreEngine = async (
       : Promise.resolve(undefined)),
   )
 
+  const effectChains = descriptors.map(({ props }) => buildEffectsChain(ctx, (props as { readonly effects?: ReadonlyArray<EffectDescriptor> }).effects, song.bpm))
+
+  const setTempo = (bpm: number): void => {
+    transport.setBPM(bpm)
+    effectChains.flat().forEach(followTempo(bpm))
+  }
+
   // Per-track channel + input node — pure map, no push
-  const channelInputs: GainNode[] = descriptors.map(comp => {
-    const props = comp.props as KickProps & SnareProps & HiHatProps & SynthDSLProps & SampleProps
-    const hydratedEffects = buildEffectsChain(ctx, props.effects, song.bpm)
+  const channelInputs: GainNode[] = descriptors.map((comp, i) => {
     const { pan: channelPan, eq } = comp.props as { readonly pan?: number; readonly eq?: EQProps }
     const channel = mixer.addChannel({
       name: comp.instrumentType,
-      effects: hydratedEffects,
+      effects: (effectChains[i] ?? []).map(({ component }) => component),
       volume: CHANNEL_VOLUME * comp.trackVolume,
       ...(channelPan !== undefined ? { pan: channelPan } : {}),
       ...(eq !== undefined ? { eq } : {}),
@@ -917,23 +951,38 @@ export const createScoreEngine = async (
     if (!desc._chokeGroup || input === undefined) return undefined
     const gate = ctx.createGain({ gain: 1 })
     gate.connect(input)
-    return { gate, state: { open: true } }
+    return { gate, state: { open: true, closedAt: -Infinity, hitAt: -Infinity } }
   })
 
-  const setGate = (index: number, open: boolean, time: number): void => {
+  const isHeard = (i: number, bar: number): boolean =>
+    !isSilent(i, bar) && (mixer.getChannel(i)?.solo === true || !descriptors.some((_, other) => mixer.getChannel(other)?.solo === true))
+
+  // Tracks that hit together sound together, whichever comes first in the song.
+  const closeGate = (index: number, time: number): void => {
     const choke = chokeGates[index]
-    if (choke === undefined || choke.state.open === open) return
-    choke.state.open = open
-    choke.gate.setGain(open ? 1 : 0, time)
+    if (!choke?.state.open || choke.state.hitAt === time) return
+    Object.assign(choke.state, { open: false, closedAt: time })
+    choke.gate.setGain(0, time)
+  }
+
+  const openGate = (index: number, time: number): void => {
+    const choke = chokeGates[index]
+    if (choke === undefined) return
+    const { open, closedAt } = choke.state
+    const opensAt = Math.max(0, time - GATE_OPENS_BEFORE)
+    Object.assign(choke.state, { open: true, hitAt: time })
+    if (open) return
+    if (closedAt > opensAt) choke.gate.cancelScheduledValues(opensAt)
+    choke.gate.setGain(1, opensAt)
   }
 
   // A hit cuts off whatever still sounds in the other tracks of its group.
   const applyChoke = (myIndex: number, groupName: string, time: number, bar: number): void => {
-    if (isSilent(myIndex, bar)) return
+    if (!isHeard(myIndex, bar)) return
     for (const idx of chokeGroupMap.get(groupName) ?? []) {
-      if (idx !== myIndex) setGate(idx, false, time)
+      if (idx !== myIndex) closeGate(idx, time)
     }
-    setGate(myIndex, true, Math.max(0, time - GATE_OPENS_BEFORE))
+    openGate(myIndex, time)
   }
 
   // ── Wire step sequencers per track ─────────────────────────────────────────
@@ -1017,6 +1066,8 @@ export const createScoreEngine = async (
 
   // ── Mutes and fades, worked out again at every bar ──────────────────────────
 
+  // At an unknown level the next bar sets it.
+  const UNKNOWN = NaN
   const levelNow = descriptors.map(() => 1)
   const fullLevel = descriptors.map(desc => CHANNEL_VOLUME * desc.trackVolume)
   transport.onBar(({ bar, time }) => {
@@ -1072,13 +1123,19 @@ export const createScoreEngine = async (
     analyser,
 
     patch: (props: PatchProps): void => {
-      if (props.bpm !== undefined) transport.setBPM(props.bpm)
+      if (props.bpm !== undefined) setTempo(props.bpm)
       if (props.masterVolume !== undefined) mixer.setMasterVolume(props.masterVolume)
       if (props.tracks) {
         for (const t of props.tracks) {
           const channel = mixer.getChannel(t.index)
           if (!channel) continue
-          if (t.volume !== undefined) channel.setVolume(t.volume)
+          const track = descriptors[t.index]
+          if (t.volume !== undefined && track !== undefined) {
+            fullLevel[t.index] = t.volume
+            channel.cancelFade()
+            channel.setVolume(t.volume * fadeLevel(track, transport.position.bar))
+            levelNow[t.index] = UNKNOWN
+          }
           if (t.mute   !== undefined) {
             mutedByHand.set(t.index, t.mute)
             channel.setMute(isSilent(t.index, transport.position.bar))
@@ -1090,13 +1147,14 @@ export const createScoreEngine = async (
 
     update: (nextSong: SongDefinition): void => {
       // Apply BPM diff
-      if (nextSong.bpm !== transport.bpm) transport.setBPM(nextSong.bpm)
+      if (nextSong.bpm !== transport.bpm) setTempo(nextSong.bpm)
 
       // Cancel any in-progress fade ramps before applying the new song's parameters.
       // Without this, a stale linearRampToValueAtTime from a previous fadeIn/fadeOut
       // persists on the channel's volumeGain AudioParam and overrides the new volume.
       descriptors.forEach((_desc, i) => {
         mixer.getChannel(i)?.cancelFade()
+        levelNow[i] = UNKNOWN
       })
 
       // Apply per-track volume/mute diffs
