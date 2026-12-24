@@ -138,6 +138,7 @@ const createMockContext = (shouldThrowOnDisconnect = false): ModulationMockConte
       }
     },
 
+    createBuffer: samples => ({ duration: samples.length / 44100, length: samples.length, sampleRate: 44100, numberOfChannels: 1 }),
     decodeAudio: (_data: ArrayBuffer) => Promise.resolve({
       duration: 1.0,
       length: 44100,

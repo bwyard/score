@@ -356,46 +356,36 @@ describe('createStepSequencer — stepProb', () => {
 })
 
 describe('createStepSequencer — every', () => {
-  it('applies transform after every n cycles', () => {
+  it('changes the first of every n cycles and leaves the others alone', () => {
     const { transport, fireTick } = makeMockTransport()
     const patterns: number[][] = []
-    const currentPattern = [1, 0, 1, 0]
-    // every 1 cycle, reverse the pattern
     createStepSequencer(
       transport,
       {
-        pattern: [1, 0, 1, 0],
-        every: { n: 1, transform: (p) => [...p].reverse() },
+        pattern: [1, 0, 0, 0],
+        every: { n: 2, transform: ([first = 0, ...rest]) => [...rest, first] },
       },
       (val, step) => {
         if (step === 0) patterns.push([])
         patterns[patterns.length - 1]?.push(val)
-        void currentPattern
       },
     )
-    // Cycle 0: 4 ticks → [1, 0, 1, 0]
-    fireTick(); fireTick(); fireTick(); fireTick()
-    // Cycle 1: 4 ticks → transform applied → [0, 1, 0, 1]
-    fireTick(); fireTick(); fireTick(); fireTick()
-    expect(patterns[0]).toEqual([1, 0, 1, 0])
-    expect(patterns[1]).toEqual([0, 1, 0, 1])
+    Array.from({ length: 16 }).forEach(() => { fireTick() })
+    // The change starts from the written pattern each time, so it never adds up.
+    expect(patterns).toEqual([[0, 0, 0, 1], [1, 0, 0, 0], [0, 0, 0, 1], [1, 0, 0, 0]])
   })
 
-  it('does not apply transform before first cycle completes', () => {
+  it('changes patterns that are functions, and takes one back', () => {
     const { transport, fireTick } = makeMockTransport()
     const values: number[] = []
+    const written = (step: number): number => step === 0 ? 1 : 0
     createStepSequencer(
       transport,
-      {
-        pattern: [1, 0, 1, 0],
-        every: { n: 1, transform: (p) => [...p].reverse() },
-      },
+      { pattern: written, every: { n: 2, transform: p => ((step: number) => p[p.length - 1 - step] ?? 0) as never } },
       (val) => { values.push(val) },
     )
-    // Only fire 4 ticks (first cycle only)
-    fireTick(); fireTick(); fireTick(); fireTick()
-    // First cycle should be the original pattern
-    expect(values).toEqual([1, 0, 1, 0])
+    Array.from({ length: 32 }).forEach(() => { fireTick() })
+    expect(values.flatMap((hit, step) => hit === 1 ? [step] : [])).toEqual([15, 16])
   })
 })
 

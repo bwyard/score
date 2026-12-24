@@ -210,30 +210,26 @@ describe('engine — chain API hydration', () => {
     expect(props['pattern']).toEqual([0, 0, 0, 1])
   })
 
-  it('_repeat stretches each step by the given factor', () => {
-    // _repeat: 2 on [1, 0] → [1, 1, 0, 0]
+  it('_repeat plays the pattern that many times as fast', () => {
     const part = createPart({
       instrumentType: 'kick',
-      _pattern: [1, 0],
+      _pattern: [1, 0, 0, 0],
       _repeat: 2,
       props: {},
     })
-    const desc = partToInstrumentDescriptor(part)
-    const props = desc.props as Record<string, unknown>
-    expect(props['pattern']).toEqual([1, 1, 0, 0])
+    const pattern = partToInstrumentDescriptor(part).props['pattern' as never] as (step: number, bar: number) => number
+    expect([0, 1, 2, 3].map(step => pattern(step, 0))).toEqual([1, 0, 1, 0])
   })
 
-  it('_applyFn transform is applied to the pattern at startup', () => {
-    // _applyFn reverses the pattern: [1,0,0,1] → [1,0,0,1] reversed → [1,0,0,1]
+  it('_applyFn transform is applied to the pattern', () => {
     const part = createPart({
       instrumentType: 'kick',
       _pattern: [1, 0, 1, 0],
       _applyFn: (p) => [...p].reverse(),
       props: {},
     })
-    const desc = partToInstrumentDescriptor(part)
-    const props = desc.props as Record<string, unknown>
-    expect(props['pattern']).toEqual([0, 1, 0, 1])
+    const pattern = partToInstrumentDescriptor(part).props['pattern' as never] as (step: number, bar: number) => number
+    expect([0, 1, 2, 3].map(step => pattern(step, 0))).toEqual([0, 1, 0, 1])
   })
 
   it('_mapNotesFn transform is applied to notes at startup', () => {

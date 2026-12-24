@@ -268,6 +268,7 @@ export const createMockBackendContext = (): MockBackendContext => {
       return node
     },
 
+    createBuffer: samples => ({ duration: samples.length / 44100, length: samples.length, sampleRate: 44100, numberOfChannels: 1 }),
     decodeAudio: (_data: ArrayBuffer) => Promise.resolve(createMockBuffer()),
 
     createBufferSource: (_buffer, _props) => {

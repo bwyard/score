@@ -18,6 +18,7 @@ import type {
   WaveShaperNode as WebWaveShaperNode,
   StereoPannerNode as WebStereoPannerNode,
 } from 'node-web-audio-api'
+import { prngNext } from '../random.js'
 import { ScoreError } from '../errors/ScoreError.js'
 import type {
   BackendAnalyserNode,
@@ -50,19 +51,6 @@ const getRaw = (node: BackendNode): WebAudioNode =>
 const getRawBuffer = (buf: BackendBuffer): AudioBuffer =>
   (buf as unknown as WithBuffer)[BUFFER]
 
-// --- Mulberry32 PRNG — inlined from @prime/prime-random ---
-// Replace with `import { prngNext } from '@prime/prime-random'` when that package ships to npm.
-// Same algorithm as @score/sequencer's inline — all seeded randomness in Score uses Mulberry32.
-//
-// prngNext(seed) → [value in [0, 1), nextSeed]
-// Period: 2^32 — sufficient for noise buffers (2s × 44100 = 88200 samples << 4 billion).
-
-const prngNext = (seed: number): [number, number] => {
-  const s  = (seed + 0x6D2B79F5) | 0
-  const t0 = Math.imul(s ^ (s >>> 15), s | 1)
-  const t1 = t0 ^ t0 + Math.imul(t0 ^ (t0 >>> 7), t0 | 61)
-  return [((t1 ^ (t1 >>> 14)) >>> 0) / 4294967296, s]
-}
 
 // --- Noise buffer generation ---
 // HARDWARE BOUNDARY: fills a Web Audio AudioBuffer in-place — typed-array mutation is
@@ -334,6 +322,12 @@ const createBackendContext = (ctx: BaseAudioContext, seed = 0): BackendContext =
           docs: 'https://score.dev/docs/core#sample',
         })
       }
+    },
+
+    createBuffer: (samples: Float32Array): BackendBuffer => {
+      const buffer = ctx.createBuffer(1, Math.max(1, samples.length), ctx.sampleRate) as unknown as AudioBuffer
+      buffer.copyToChannel(new Float32Array(samples), 0)
+      return wrapBuffer(buffer)
     },
 
     createBufferSource: (buffer: BackendBuffer, props) => {

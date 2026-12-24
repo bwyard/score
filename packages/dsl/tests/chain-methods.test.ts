@@ -56,7 +56,7 @@ describe('immutability', () => {
 describe('.reverb()', () => {
   it('appends reverb effect', () => {
     const fx = singleFx(part().reverb(0.3), 'reverb')
-    expect(fx.props).toMatchObject({ wet: 0.3 })
+    expect(fx.props).toMatchObject({ mix: 0.3 })
   })
 
   it('accumulates when called twice', () => {
@@ -111,9 +111,9 @@ describe('.saturate()', () => {
 })
 
 describe('.widen()', () => {
-  it('appends stereo-widener effect', () => {
-    const fx = singleFx(part().widen(0.8), 'stereo-widener')
-    expect(fx.props).toMatchObject({ width: 0.8 })
+  it('makes the sound wider than it is, up to twice', () => {
+    const width = (amount: number) => singleFx(part().widen(amount), 'stereo-widener').props.width
+    expect([0, 0.8, 1].map(width)).toEqual([1, 1.8, 2])
   })
 })
 
@@ -121,18 +121,18 @@ describe('.widen()', () => {
 
 describe('.distortion()', () => {
   it('appends distortion effect', () => {
-    const fx = singleFx(part().distortion(0.5), 'distortion')
-    expect(typeof fx.props.drive).toBe('number')
+    const fx = singleFx(part().distortion(0.4), 'distortion')
+    expect(fx.props).toEqual({ amount: 0.4 })
   })
 
   it('uses default amount when omitted', () => {
     const fx = singleFx(part().distortion(), 'distortion')
-    expect(typeof fx.props.drive).toBe('number')
+    expect(fx.props).toEqual({ amount: 0.5 })
   })
 
-  it('clamps drive to 0–1', () => {
+  it('clamps the amount to 0–1', () => {
     const fx = singleFx(part().distortion(2), 'distortion')
-    expect(fx.props.drive as number).toBeLessThanOrEqual(1)
+    expect(fx.props).toEqual({ amount: 1 })
   })
 })
 

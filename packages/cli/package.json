@@ -36,6 +36,7 @@
     "@score/effects": "workspace:*",
     "@score/instruments": "workspace:*",
     "@score/mixer": "workspace:*",
+    "@score/pattern": "workspace:*",
     "@score/sequencer": "workspace:*",
     "zod": "^3.23.8"
   },

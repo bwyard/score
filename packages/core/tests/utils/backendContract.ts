@@ -163,6 +163,12 @@ export const runBackendContractTests = (provider: BackendProvider) => {
       expect(buffer.numberOfChannels).toBeGreaterThanOrEqual(1)
     })
 
+    it('createBuffer keeps every sample, at the rate of the context', () => {
+      const ctx = makeCtx()
+      const buffer = ctx.createBuffer(new Float32Array([0.5, -0.5, 0.25]))
+      expect([buffer.length, buffer.numberOfChannels, buffer.sampleRate]).toEqual([3, 1, ctx.sampleRate])
+    })
+
     // --- createBufferSource ---
 
     it('createBufferSource returns a node with required methods', async () => {
