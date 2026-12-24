@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Bass303, HiHat, Kick, Pluck, Song, SubSynth, createPart } from '@score/dsl'
 import { createScoreEngine, partToInstrumentDescriptor, volumeChange } from '../src/engine.js'
+import { webAudioBackend } from '@score/core'
 import { ARPEGGIOS } from '../src/arpeggio.js'
 import { frequencyInScale } from '../src/pitch.js'
 import { levels } from './levels.js'
@@ -15,6 +16,9 @@ const stepsOf = (part: unknown, bar = 0, count = 4): ReadonlyArray<unknown> => {
 }
 const song = (tracks: ReadonlyArray<unknown>, seed = 1) => Song({ bpm: 120, seed, tracks: tracks as never })
 const hear = async (...tracks: ReadonlyArray<unknown>): Promise<number> => (await levels(song(tracks), 1))[0] ?? 0
+/** An engine that opens no sound card, because CI has none. */
+const silentEngine = (definition: ReturnType<typeof song>) =>
+  createScoreEngine(definition, { context: webAudioBackend.createContext({ seed: 1, offline: { numberOfChannels: 2, length: 1 } }) })
 const from = (pattern: unknown) => createPart({ instrumentType: 'kick', _pattern: pattern as never })
 
 afterEach(() => { vi.restoreAllMocks() })
@@ -85,7 +89,7 @@ describe('effects do what they are asked', () => {
   it('.delay() says so when the time is no note length', async () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
     const effect = { _type: 'EffectDescriptor', effectType: 'delay', props: { time: 'soon' } } as const
-    await createScoreEngine(song([createPart({ instrumentType: 'kick', _effects: [effect] })]))
+    await silentEngine(song([createPart({ instrumentType: 'kick', _effects: [effect] })]))
     expect(error.mock.calls.flat().join(' ')).toContain('soon')
   })
 
@@ -155,7 +159,7 @@ describe('words the engine cannot play yet', () => {
   it('are named once', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
     const lead = Bass303('A2').send('hall').duckWith('kick').wobble(2)
-    await createScoreEngine(song([lead.layer(Kick(4) as never), Kick(4)]))
+    await silentEngine(song([lead.layer(Kick(4) as never), Kick(4)]))
     const said = warn.mock.calls.flat().join('\n')
     for (const word of ['send', 'sidechain', 'layer', 'modulation']) expect(said).toContain(word)
     expect(warn).toHaveBeenCalledTimes(1)
@@ -164,8 +168,8 @@ describe('words the engine cannot play yet', () => {
 
 describe('the running engine', () => {
   it('counts the steps of patterns that are functions', async () => {
-    expect((await createScoreEngine(song([Kick(4).fast(2)]))).stepCount).toBe(16)
-    expect((await createScoreEngine(song([from([1, 0, 0])]))).stepCount).toBe(8)
+    expect((await silentEngine(song([Kick(4).fast(2)]))).stepCount).toBe(16)
+    expect((await silentEngine(song([from([1, 0, 0])]))).stepCount).toBe(8)
   })
 
   it('changes a track by as much as its volume was edited', () => {
