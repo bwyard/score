@@ -1,7 +1,9 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { writeFileSync, mkdirSync, existsSync, unlinkSync } from 'node:fs'
+import { writeFileSync, mkdirSync, existsSync, readFileSync, unlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
+import { exportSong } from '../src/commands/export.js'
+import { encodeWav } from '../src/renderer.js'
 
 // ── helpers ───────────────────────────────────────────────────────────────────
 
@@ -27,8 +29,7 @@ export default Song({ bpm: 128, tracks: [Kick()] })
 // ── unit tests for encodeWav ──────────────────────────────────────────────────
 
 describe('encodeWav', () => {
-  it('produces a valid RIFF WAV header', async () => {
-    const { encodeWav } = await import('../src/renderer.js')
+  it('produces a valid RIFF WAV header', () => {
     const numSamples = 4410  // 0.1s at 44100 Hz
     const channelData = new Float32Array(numSamples).fill(0.5)
     const buf = encodeWav({
@@ -44,8 +45,7 @@ describe('encodeWav', () => {
     expect(buf.toString('ascii', 36, 40)).toBe('data')
   })
 
-  it('encodes correct file size for 1 channel', async () => {
-    const { encodeWav } = await import('../src/renderer.js')
+  it('encodes correct file size for 1 channel', () => {
     const numSamples = 100
     const channelData = new Float32Array(numSamples)
     const buf = encodeWav({
@@ -58,8 +58,7 @@ describe('encodeWav', () => {
     expect(buf.length).toBe(44 + numSamples * 2)
   })
 
-  it('encodes correct file size for 2 channels', async () => {
-    const { encodeWav } = await import('../src/renderer.js')
+  it('encodes correct file size for 2 channels', () => {
     const numSamples = 100
     const channelData = new Float32Array(numSamples)
     const buf = encodeWav({
@@ -72,8 +71,7 @@ describe('encodeWav', () => {
     expect(buf.length).toBe(44 + numSamples * 4)
   })
 
-  it('clips samples to [-1, 1] range', async () => {
-    const { encodeWav } = await import('../src/renderer.js')
+  it('clips samples to [-1, 1] range', () => {
     // Channels: one above +1, one below -1
     const channelData = new Float32Array([2.0, -2.0])
     const buf = encodeWav({
@@ -98,29 +96,24 @@ describe('export command', () => {
   })
 
   it('throws ScoreError when no file arg given', async () => {
-    const { exportSong } = await import('../src/commands/export.js')
     await expect(exportSong([])).rejects.toThrow()
   })
 
   it('throws ScoreError when file does not exist', async () => {
-    const { exportSong } = await import('../src/commands/export.js')
     await expect(exportSong(['/nonexistent/song.js'])).rejects.toThrow()
   })
 
   it('throws ScoreError when --bars is not a valid integer', async () => {
-    const { exportSong } = await import('../src/commands/export.js')
     const path = writeTempSong(MINIMAL_SONG)
     await expect(exportSong([path, '--bars', 'abc', '--trust'])).rejects.toThrow()
   })
 
   it('renders a minimal song and writes a WAV file', async () => {
-    const { exportSong } = await import('../src/commands/export.js')
     const songPath = writeTempSong(MINIMAL_SONG)
     const wav = outPath(`minimal-${String(Date.now())}.wav`)
     await exportSong([songPath, '--out', wav, '--bars', '1', '--trust'])
     expect(existsSync(wav)).toBe(true)
     // Must be a valid RIFF WAV
-    const { readFileSync } = await import('node:fs')
     const data = readFileSync(wav)
     expect(data.toString('ascii', 0, 4)).toBe('RIFF')
     expect(data.toString('ascii', 8, 12)).toBe('WAVE')
@@ -128,7 +121,6 @@ describe('export command', () => {
   }, 30000)  // offline render can take a few seconds
 
   it('defaults output path to <song>.wav', async () => {
-    const { exportSong } = await import('../src/commands/export.js')
     const dir = join(tmpdir(), 'score-cli-export-tests')
     mkdirSync(dir, { recursive: true })
     const songName = `default-out-${String(Date.now())}`

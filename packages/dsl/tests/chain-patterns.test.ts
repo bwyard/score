@@ -18,6 +18,11 @@ describe('patterns', () => {
     expect(createPart({ instrumentType: 'kick' }).invert()._pattern).toEqual([0, 1, 1, 1, 0, 1, 1, 1, 0, 1, 1, 1, 0, 1, 1, 1])
   })
 
+  it('play forwards and then backwards in twice the time, so the bar line stays where it is', () => {
+    expect(createPart({ instrumentType: 'kick', _pattern: [1, 0, 0, 1, 0, 0, 0, 0] }).palindrome()._pattern)
+      .toEqual([1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1])
+  })
+
   it('play forwards and then backwards when they are functions', () => {
     const mirrored = written.palindrome()._pattern
     expect([0, 1, 2, 3].map(number => bar(mirrored, number).indexOf(1))).toEqual([1, 14, 1, 14])

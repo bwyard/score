@@ -53,6 +53,7 @@ export const mockContext = (): MockContext => {
       start: (_time?: number) => {},
       stop: (_time?: number) => {},
     }),
+    createBuffer: (samples: Float32Array) => ({ duration: samples.length / 44100, length: samples.length, sampleRate: 44100, numberOfChannels: 1 }),
     decodeAudio: (_data: ArrayBuffer) => Promise.resolve({
       duration: 1.0,
       length: 44100,

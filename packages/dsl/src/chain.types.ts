@@ -165,7 +165,7 @@ export type ChainMethods<T> = {
   readonly halfTime:    () => T
   /** Sugar: double-time feel. */
   readonly doubleTime:  () => T
-  /** Sugar: triplet feel (3 against 2). */
+  /** Sugar: `speed(2/3)`, two hits in the time of three. */
   readonly tripletTime: () => T
   /** Classical term: reverse. Alias for `.rev()`. */
   readonly retrograde:  () => T
@@ -183,7 +183,7 @@ export type ChainMethods<T> = {
   readonly mask:        (pattern: PatternInput) => T
   /** Stutter — repeat last hit n times. n = 0 is a no-op. */
   readonly stutter:     (n: number) => T
-  /** Palindrome — pattern + reversed pattern (exclusive center). */
+  /** The pattern forwards and then backwards, in twice the time. */
   readonly palindrome:  () => T
   /** Drop hits at probability p (0 = never, 1 = always silence). */
   readonly degrade:     (p: number) => T
@@ -191,11 +191,11 @@ export type ChainMethods<T> = {
   readonly humanize:    (amt: number) => T
   /** Swing offset on off-beats (0–1). */
   readonly swing:       (amount: number) => T
-  /** Apply fn every n cycles. fn receives current pattern. */
+  /** Change the first of every n cycles. fn gets the pattern as it was written. */
   readonly every:       (n: number, fn: (p: number[]) => number[]) => T
-  /** Custom pattern transform: `(pattern, ctx) => pattern`. */
+  /** Your own pattern transform, asked in every bar: `(pattern, ctx) => pattern`. */
   readonly apply:       (fn: (p: number[], ctx: PatternCtx) => number[]) => T
-  /** Play pattern n times per cycle. */
+  /** Play the pattern n times in the time of one. */
   readonly repeat:      (n: number) => T
   /** Hit on specific step indices. `.hits(0, 4, 8)` or `.hits(0, 4, { of: 14 })`. */
   readonly hits:        (...args: (number | { of: number })[]) => T
@@ -212,7 +212,7 @@ export type ChainMethods<T> = {
   readonly pattern:     (pat: (string | number)[]) => T
   /** Per-step fire probability array. Engine applies with seeded PRNG. */
   readonly stepProb:    (probs: number[]) => T
-  /** Fit pattern into exactly n bars. */
+  /** Play the pattern n times slower, so 16 steps last n bars. */
   readonly stretch:     (bars: number) => T
   /** 0-1 offset through pattern (`.phase(0.5)` starts halfway). */
   readonly phase:       (amount: number) => T
@@ -239,7 +239,7 @@ export type ChainMethods<T> = {
   readonly glide:       (time: number) => T
   /** Note duration in seconds. */
   readonly dur:         (time: number) => T
-  /** Custom note sequence transform: `(notes, ctx) => notes`. */
+  /** Your own change of the notes, asked in every bar: `(notes, ctx) => notes`. */
   readonly mapNotes:    (fn: (notes: (string | number)[], ctx: PatternCtx) => (string | number)[]) => T
   // ── Timbre ───────────────────────────────────────────────────────────────
   /** Bandpass filter centre frequency in Hz (20–20000). Applies to Snare, Snare909. */
@@ -286,7 +286,7 @@ export type ChainMethods<T> = {
   // ── Space ────────────────────────────────────────────────────────────────
   /** Stereo position -1 (left) to 1 (right). */
   readonly pan:         (v: number) => T
-  /** Stereo width via StereoWidener (0–1). */
+  /** Make the sound wider: 0 leaves it as it is, 1 is the widest. */
   readonly widen:       (amt: number) => T
   /** Add reverb. `wet` = 0–1. */
   readonly reverb:      (wet: number, opts?: Record<string, unknown>) => T

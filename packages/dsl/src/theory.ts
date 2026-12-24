@@ -95,6 +95,18 @@ const SCALE_INTERVALS: Record<string, readonly number[]> = {
   'yo':               [0, 2, 5, 7, 9],
 }
 
+const SCALE_ALIASES: Readonly<Record<string, string>> = {
+  'minor':      'natural minor',
+  'pentatonic': 'major pentatonic',
+}
+
+const intervalsOf = (name: string): readonly number[] | undefined => {
+  const key = name.toLowerCase()
+  return SCALE_INTERVALS[SCALE_ALIASES[key] ?? key]
+}
+
+const SCALE_NAMES = [...Object.keys(SCALE_ALIASES), ...Object.keys(SCALE_INTERVALS)]
+
 // ── Diatonic chord quality tables ────────────────────────────────────────────
 
 /** Roman numeral symbols for a major key diatonic progression. */
@@ -168,6 +180,35 @@ export const chord = (root: string, type: string): string[] => {
 }
 
 /**
+ * List the pitch classes of a scale, from 0 for C to 11 for B.
+ *
+ * @param name - Scale name, e.g. `'minor'`, `'dorian'`.
+ * @param root - Root note without an octave, e.g. `'A'`, `'f#'`.
+ * @returns The pitch classes in the scale's own order, starting with the root.
+ * @throws `ScoreError` when the scale or the root is unknown.
+ *
+ * @example
+ * ```ts
+ * pitchClasses('minor', 'A') // → [9, 11, 0, 2, 4, 5, 7]
+ * ```
+ */
+export const pitchClasses = (name: string, root: string): ReadonlyArray<number> => {
+  const intervals = intervalsOf(name)
+  if (intervals === undefined) {
+    const fix = intervalsOf(root) === undefined
+      ? `Use one of: ${SCALE_NAMES.join(', ')}.`
+      : `The scale comes first, then the root: .scale("${root}", "${name}").`
+    throw ScoreError(`scale() — there is no scale called "${name}". ${fix}`, { received: name, fix, docs: '' })
+  }
+  if (!/^[A-Ga-g][#b]?$/.test(root)) {
+    const fix = 'Use a note without an octave, e.g. .scale("minor", "A") or .scale("dorian", "F#").'
+    throw ScoreError(`scale() — "${root}" is not a root note. ${fix}`, { received: root, fix, docs: '' })
+  }
+  const first = noteToSemitone(`${root.charAt(0).toUpperCase()}${root.slice(1)}`)
+  return intervals.map(interval => (first + interval) % 12)
+}
+
+/**
  * Build a scale from a name and root note.
  *
  * Returns an array of note name strings for one octave, ascending from the root.
@@ -190,11 +231,11 @@ export const scale = (
   root: string,
   opts?: { readonly octaves?: number },
 ): string[] => {
-  const intervals = SCALE_INTERVALS[name]
+  const intervals = intervalsOf(name)
   if (!intervals) {
     throw ScoreError(`Unknown scale: "${name}"`, {
       received: name,
-      fix: `Known scales: ${Object.keys(SCALE_INTERVALS).join(', ')}`,
+      fix: `Known scales: ${SCALE_NAMES.join(', ')}`,
       docs: 'https://score.dev/docs/dsl#scale',
     })
   }

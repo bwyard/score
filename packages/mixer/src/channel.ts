@@ -43,9 +43,13 @@ type SendEntry = {
  * `const` binding — the object identity never changes, only its properties.
  * Property mutation is the hardware-boundary exception (engine layer only).
  */
+// As long as a change of gain takes, so a mute is complete when its bar starts.
+const SWITCHES_BEFORE = 0.01
+
 type ChannelState = {
   mute: boolean
   solo: boolean
+  muteGain: number
   sends: SendEntry[]
 }
 
@@ -57,7 +61,7 @@ type ChannelState = {
  *
  * @param context - The Score audio context used to create all internal nodes.
  * @param props - Optional initial configuration for name, volume, pan, mute, solo, effects, and EQ.
- * @param onSoloChange - Optional callback invoked whenever the solo state changes,
+ * @param onSoloChange - Optional callback invoked whenever the solo or mute state changes,
  *   allowing the parent mixer to re-evaluate solo logic across all channels.
  * @returns A channel component implementing `AudioComponent` with extended channel API.
  *
@@ -70,7 +74,7 @@ type ChannelState = {
 export const createChannel = (
   context: ScoreAudioContext,
   props?: ChannelProps,
-  onSoloChange?: () => void,
+  onSoloChange?: (time?: number) => void,
 ) => {
   const channelName = props?.name ?? 'Channel'
 
@@ -78,6 +82,7 @@ export const createChannel = (
   const state: ChannelState = {
     mute: props?.mute ?? false,
     solo: props?.solo ?? false,
+    muteGain: props?.mute ? 0 : 1,
     sends: [],
   }
 
@@ -105,7 +110,7 @@ export const createChannel = (
   // Pan -> Volume -> Mute -> Output
   const panNode = context.createStereoPanner({ pan: props?.pan ?? 0 })
   const volumeGain = context.createGain({ gain: props?.volume ?? 0.8 })
-  const muteGain = context.createGain({ gain: state.mute ? 0 : 1 })
+  const muteGain = context.createGain({ gain: state.muteGain })
   const outputGain = context.createGain({ gain: 1.0 })
 
   eq.connect(panNode)
@@ -120,11 +125,12 @@ export const createChannel = (
     readonly solo: boolean
     readonly setVolume: (value: number, time?: number) => void
     readonly setPan: (value: number, time?: number) => void
-    readonly setMute: (value: boolean) => void
+    /** Mute or unmute, now or at an audio time. A solo elsewhere still keeps the channel silent. */
+    readonly setMute: (value: boolean, time?: number) => void
     readonly setSolo: (value: boolean) => void
     readonly setEQ: (eqProps: EQProps) => void
     readonly createSend: (returnInput: BackendNode) => SendComponent
-    readonly setMuteGain: (value: number) => void
+    readonly setMuteGain: (value: number, time?: number) => void
     /** Schedule a linear volume ramp: `from` at `startTime` → `to` at `endTime`. */
     readonly scheduleFade: (from: number, to: number, startTime: number, endTime: number) => void
     /** Cancel any in-progress fade ramp and hold the current volume. Call before hot-swap teardown. */
@@ -145,9 +151,10 @@ export const createChannel = (
       panNode.setPan(value, time)
     },
 
-    setMute: (value: boolean) => {
+    setMute: (value: boolean, time?: number) => {
       state.mute = value
-      muteGain.setGain(value ? 0 : 1)
+      if (onSoloChange) onSoloChange(time)
+      else component.setMuteGain(value ? 0 : 1, time)
     },
 
     setSolo: (value: boolean) => {
@@ -187,8 +194,13 @@ export const createChannel = (
     },
 
     // Internal: allows mixer to override mute gain for solo logic
-    setMuteGain: (value: number) => {
-      muteGain.setGain(value)
+    setMuteGain: (value: number, time?: number) => {
+      if (state.muteGain === value) return
+      state.muteGain = value
+      // By hand: this also undoes a mute that waits for the next bar.
+      if (time === undefined) muteGain.cancelScheduledValues(context.currentTime)
+      // Just before the time: the first hit after it keeps its attack, or is not heard at all.
+      muteGain.setGain(value, time === undefined ? undefined : Math.max(0, time - SWITCHES_BEFORE))
     },
 
     scheduleFade: (from: number, to: number, startTime: number, endTime: number) => {

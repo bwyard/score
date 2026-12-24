@@ -302,9 +302,9 @@ Theremin('A4').vibrato(5, 8).volume(0.4)
 
 ---
 
-### `Pad(pitch?)` ⚠️ stub
+### `Pad(pitch?)`
 
-Soft pad voice — long attack, sustained, gentle filter. Engine falls back to `Synth('sine')`.
+Soft pad voice — long attack, sustained, gentle filter.
 
 ```ts
 Pad(pitch?: string): ChainablePart
@@ -316,9 +316,9 @@ Pad('C4').attack(0.3).release(1.2).reverb(0.5).volume(0.4)
 
 ---
 
-### `Rhodes(pitch?)` ⚠️ stub
+### `Rhodes(pitch?)`
 
-Fender Rhodes electric piano — FM voice with tine character. Engine falls back to `Synth('sine')`.
+Fender Rhodes electric piano — FM voice with tine character.
 
 ```ts
 Rhodes(pitch?: string): ChainablePart
@@ -326,9 +326,9 @@ Rhodes(pitch?: string): ChainablePart
 
 ---
 
-### `Pluck(pitch?)` ⚠️ stub
+### `Pluck(pitch?)`
 
-Plucked string — fast attack, fast decay. Karplus-Strong pending. Engine falls back to `Synth('sine')`.
+Plucked string (Karplus-Strong). Low notes ring longer than high ones.
 
 ```ts
 Pluck(pitch?: string): ChainablePart
@@ -338,7 +338,7 @@ Pluck(pitch?: string): ChainablePart
 
 ### `Stab(pitch?)` ⚠️ stub
 
-Short stab — percussive attack, no sustain. Engine falls back to `Synth('sine')`.
+Short stab — percussive attack, no sustain. Not built yet: a song that uses it stops with `Unknown instrument type`.
 
 ```ts
 Stab(pitch?: string): ChainablePart
@@ -361,9 +361,25 @@ Sample('./samples/clap.wav').hits(4, 12).volume(0.7)
 
 ---
 
+### `SuperSaw(pitch?)`
+
+Several sawtooth oscillators, slightly out of tune with each other (trance, big room).
+
+```ts
+SuperSaw('C4').notes(['C4','E4','G4']).reverb(0.4).volume(0.6)
+```
+
+---
+
+### `WobbleBass(pitch?)`
+
+Bass with a filter that opens and closes (dubstep).
+
+---
+
 ### Other stubs ⚠️
 
-The following instruments are defined in `@score/dsl` but have no dedicated engine implementation — they fall back to `Synth('sine')`. Use for sound design previews; full implementations are roadmapped.
+The following instruments are defined in `@score/dsl` but are not built yet. A song that uses one stops with `Unknown instrument type`.
 
 | Factory | Description |
 |---|---|
@@ -372,7 +388,6 @@ The following instruments are defined in `@score/dsl` but have no dedicated engi
 | `Clavinet(pitch?)` | Hohner Clavinet — percussive clavichord, funk |
 | `DX7Lead(pitch?)` | DX7-style FM lead — bright, metallic |
 | `WavetableSynth(pitch?)` | Wavetable synth — cycles through waveform tables |
-| `SuperSaw(pitch?)` | Supersaw — N detuned sawtooth oscillators (trance, big room) |
 | `KarplusSynth(pitch?)` | Karplus-Strong string synthesis |
 | `Guitar(pitch?)` | Electric guitar — Karplus-Strong with pick model |
 | `AcousticGuitar(pitch?)` | Acoustic guitar — Karplus with body resonance |
@@ -460,7 +475,7 @@ Double-time feel. Sugar for `speed(2)`.
 
 #### `.tripletTime()` — WIRED
 
-Triplet feel — 3 against 2. Sugar for `speed(2/3)`.
+Two hits in the time of three. Sugar for `speed(2/3)`.
 
 ---
 
@@ -519,7 +534,7 @@ Flip 1s and 0s. Hits become rests, rests become hits.
 
 #### `.palindrome()` — WIRED
 
-Palindrome — pattern + reversed pattern (exclusive center). Doubles the effective length.
+The pattern forwards and then backwards, in twice the time.
 
 ---
 
@@ -575,14 +590,14 @@ HiHat(16).mask([1,0,1,0, 1,0,1,0, 1,0,1,0, 1,0,1,0])
 
 #### `.repeat(n)` — WIRED
 
-Play the pattern `n` times per cycle. Flat-maps each step to `n` copies.
+Play the pattern `n` times in the time of one.
 
 ```ts
 repeat(n: number): T   // n > 0
 ```
 
 ```ts
-Kick808(4).repeat(2)   // play the 4-hit pattern twice per bar
+Kick808(4).repeat(2)   // play the 4-hit pattern twice per bar: 8 hits
 ```
 
 ---
@@ -637,7 +652,7 @@ Kick808().swing(0.15)   // deeper groove
 
 ---
 
-#### `.stutter(n)` — NO-OP
+#### `.stutter(n)` — WIRED
 
 Stutter — repeat the last hit `n` times. `n = 0` is a no-op.
 
@@ -645,19 +660,17 @@ Stutter — repeat the last hit `n` times. `n = 0` is a no-op.
 stutter(n: number): T   // n >= 0
 ```
 
-> ⚠️ `_stutter` is set in the descriptor but not yet read by the engine.
-
 ---
 
 #### `.every(n, fn)` — WIRED
 
-Apply a pattern transform function every `n` cycles.
+Change the first of every `n` cycles. The others play the pattern as it was written.
 
 ```ts
 every(n: number, fn: (p: number[]) => number[]): T
 ```
 
-`fn` receives the current pattern and returns a new one.
+`fn` always gets the pattern as it was written, so changes never add up. Works on written patterns and on functions.
 
 ```ts
 // Every 4 cycles, reverse the hi-hat pattern
@@ -671,7 +684,9 @@ Snare().every(2, p => p.map(v => v ? 0 : 1))
 
 #### `.apply(fn)` — WIRED
 
-Custom pattern transform applied every cycle.
+The function runs once for each bar, and once while the song loads: if it fails there, the song is refused and the one before it plays on. If it fails in a later bar, that bar plays unchanged and the error is printed once. `.mapNotes()`, `.every()` and patterns that are functions do the same, except that such a pattern rests.
+
+Your own pattern transform, asked again in every bar.
 
 ```ts
 apply(fn: (p: number[], ctx: PatternCtx) => number[]): T
@@ -680,24 +695,26 @@ apply(fn: (p: number[], ctx: PatternCtx) => number[]): T
 `PatternCtx` provides `{ bar, bpm, steps, seed }`.
 
 ```ts
-// Randomize pattern each bar using the seeded context
-Kick().apply((p, ctx) => p.map(() => Math.random() < 0.5 ? 1 : 0))
+// A fill in every fourth bar
+Kick(4).apply((p, ctx) => ctx.bar % 4 === 3 ? p.map((hit, i) => i >= 12 ? 1 : hit) : p)
 ```
 
 ---
 
 #### `.mapNotes(fn)` — WIRED
 
-Custom note sequence transform applied at descriptor resolution.
+An empty list is a rest. A function that fails is treated as in `.apply()`.
+
+Your own change of the notes, asked again in every bar.
 
 ```ts
 mapNotes(fn: (notes: (string | number)[], ctx: PatternCtx) => (string | number)[]): T
 ```
 
 ```ts
-// Transpose notes up by one octave each bar
+// The other way round in every second bar
 Synth().notes(['C3','E3','G3']).mapNotes((notes, ctx) =>
-  notes.map(n => typeof n === 'string' ? n.replace(/\d/, d => String(+d + 1)) : n)
+  ctx.bar % 2 === 1 ? [...notes].reverse() : notes
 )
 ```
 
@@ -722,7 +739,7 @@ Kick().stepProb([1, 0, 0.3, 0, 1, 0, 0.2, 0, 1, 0, 0, 0.4, 1, 0, 0, 0])
 
 #### `.stretch(bars)` — WIRED
 
-Fit the entire pattern into exactly `n` bars. Recalculates step timing so the pattern spans `bars` bars instead of 1.
+Play the pattern `n` times slower, so its 16 steps last `n` bars. `n` is rounded to a whole number.
 
 ```ts
 stretch(bars: number): T
@@ -732,8 +749,8 @@ stretch(bars: number): T
 // 16-step pattern spread over 2 bars — half speed without changing step count
 HiHat(16).stretch(2)
 
-// 8-step melody over 4 bars
-Synth().notes(['C3','D3','F3','G3','A3','G3','F3','D3']).stretch(4)
+// A 16-step melody over 4 bars
+Synth().hits(0, 2, 4, 6, 8, 10, 12, 14).notes(['C3','D3','F3','G3','A3','G3','F3','D3']).stretch(4)
 ```
 
 ---
@@ -846,7 +863,7 @@ Arp(['C3','E3','G3']).notes(['C3','Eb3','G3'])   // override Arp notes
 
 #### `.scale(name, root)` — WIRED
 
-Constrain all notes to the named scale. Notes not in the scale are quantized to the nearest scale degree.
+Move every note to the closest one in the scale, in every octave. Knows every scale that `scale()` does: `major`, `minor`, `dorian`, `phrygian`, `lydian`, `mixolydian`, `locrian`, `harmonic minor`, `major pentatonic`, `minor pentatonic`, `blues` and more. The root has no octave.
 
 ```ts
 scale(name: string, root: string): T
@@ -1036,7 +1053,7 @@ sidechain(
 
 #### `.filter(freq, q?)` — WIRED
 
-Lowpass filter — cutoff frequency in Hz, optional resonance Q.
+Lowpass filter — cutoff frequency in Hz, optional resonance Q. Works on every instrument: those without a filter of their own get one before their other effects.
 
 ```ts
 filter(freq: number, q?: number): T
@@ -1051,7 +1068,7 @@ Synth('sawtooth').filter(800)
 
 ---
 
-#### `.eq(lo, mid, hi)` — NO-OP
+#### `.eq(lo, mid, hi)` — WIRED
 
 3-band EQ in dB. Low shelf at 320 Hz, peaking mid at 1 kHz, high shelf at 3.2 kHz.
 
@@ -1059,10 +1076,10 @@ Synth('sawtooth').filter(800)
 eq(lo: number, mid: number, hi: number): T
 ```
 
-> ⚠️ `_eq` is set but not yet hydrated. Use the `EQ` effect descriptor instead:
-> ```ts
-> Synth().reverb(0.3).delay(0.375)  // then add EQ effect descriptor via effects array
-> ```
+```ts
+Kick909(4).eq(3, -2, 0)      // more weight, less box
+HiHat(8).eq(-24, 0, 2)       // no rumble, a little air
+```
 
 ---
 
@@ -1119,17 +1136,17 @@ Kick808().pan(-0.1)   // subtle left
 
 #### `.widen(amt)` — WIRED
 
-Stereo width via mid/side gain. `0` = mono, `1` = unity, `2` = extra wide.
+Make the sound wider. `0` leaves it as it is, `1` is the widest.
 
 ```ts
-widen(amt: number): T   // 0–2
+widen(amt: number): T   // 0–1
 ```
 
 Appends a `stereo-widener` `EffectDescriptor`.
 
 ```ts
-Pad('C4').widen(1.8)
-SubSynth('C2').unison(4).widen(1.5)
+Pad('C4').widen(0.8)
+SubSynth('C2').unison(4).widen(0.5)
 ```
 
 ---
@@ -1153,13 +1170,13 @@ Pad('C4').reverb(0.6, { decay: 4.0 })
 
 #### `.delay(time, feedback?)` — WIRED
 
-Add delay. `time` in seconds or note value string. `feedback = 0–1`.
+Add delay. `time` in seconds, or a note length that follows the tempo: `'8n'` (an eighth), `'8t'` (a triplet), `'8n.'` or `'1/8d'` (dotted). `feedback = 0–0.99`.
 
 ```ts
 delay(time: number | string, feedback?: number): T
 ```
 
-Appends a `delay` `EffectDescriptor`. Sync to BPM: 120 BPM quarter note = `0.5s`, 8th note = `0.25s`, dotted 8th = `0.375s`.
+Appends a `delay` `EffectDescriptor`.
 
 ```ts
 Arp(['C4','E4','G4']).delay(0.375, 0.4)    // dotted 8th at 120 BPM
@@ -1206,7 +1223,7 @@ send(bus: string, amount?: number): T   // amount default 1
 
 ---
 
-#### `.mute()` — NO-OP (DSL), GUI (runtime)
+#### `.mute()` — WIRED
 
 Silence this part.
 
@@ -1214,11 +1231,9 @@ Silence this part.
 mute(): T
 ```
 
-> ⚠️ `_mute` from the DSL is not read by `partToInstrumentDescriptor`. Runtime muting via the GUI mixer (`engine:patch` IPC) works correctly. DSL `.mute()` is currently a no-op.
-
 ---
 
-#### `.solo()` — NO-OP
+#### `.solo()` — WIRED
 
 Solo this part (silence all others).
 
@@ -1226,19 +1241,17 @@ Solo this part (silence all others).
 solo(): T
 ```
 
-> ⚠️ Not yet hydrated.
-
 ---
 
-#### `.chokeGroup(name)` — WIRED (hihat)
+#### `.chokeGroup(name)` — WIRED
 
-Assign to a choke group — hits from any part in the same group cut each other off.
+Assign to a choke group — hits from any part in the same group cut each other off. Parts that hit at the same moment sound together, and a part that is muted, or silenced by a solo, cuts nothing.
 
 ```ts
 chokeGroup(name: string): T
 ```
 
-Currently wired for hi-hat instruments. Use for open/closed hat mutual muting.
+Works on every instrument. Mostly used to let a closed hat cut off an open one.
 
 ```ts
 Hihat808(8).chokeGroup('hat').volume(0.5)
@@ -1261,9 +1274,9 @@ layer(...parts: ChainablePart[]): T
 
 ### Modulation group
 
-All modulation methods append to `_modulations`. The modulation system is **not yet hydrated** — all methods below are NO-OP at runtime.
+All modulation methods append to `_modulations`. The engine does **not play them yet** — all methods below are NO-OP at runtime.
 
-> ⚠️ The `_modulations` field is not read by `partToInstrumentDescriptor`. These will be wired when the modulation engine phase lands.
+> ⚠️ A song that uses one of these prints `[score-engine] not heard yet: …` when it starts.
 
 #### `.tremolo(rate, depth?)` — NO-OP
 
@@ -1465,11 +1478,11 @@ All are WIRED — the engine hydrates every effect in `_effects`.
 
 | Chain method | Effect type | Key props |
 |---|---|---|
-| `.reverb(wet, opts?)` | `reverb` | `wet`, `decay`, `preDelay` |
+| `.reverb(wet, opts?)` | `reverb` | `mix`, `decay`, `preDelay` |
 | `.delay(time, feedback?)` | `delay` | `time`, `feedback`, `mix` |
 | `.chorus(depth?)` | `chorus` | `depth`, `voices`, `mix` |
 | `.flange(depth?)` | `flanger` | `depth`, `feedback`, `mix` |
-| `.widen(amt)` | `stereo-widener` | `width` (0–2) |
+| `.widen(amt)` | `stereo-widener` | `width` (1–2) |
 | `.bit(bits)` | `bitcrusher` | `bits` (4–16), `mix` |
 | `.saturate(amt)` | `saturation` | `drive` (0–1), `mix` |
 
@@ -1558,14 +1571,12 @@ Song({ bpm: 128, tracks: [AnalogBass('A1').wobble(0.3).reverb(0.1)] })
 
 ## Gap summary
 
-Methods currently in the DSL that are NO-OP at runtime:
+Methods in the DSL that the engine does not play yet. A song that uses one prints `[score-engine] not heard yet: …` once, and plays the rest.
 
 | Group | NO-OP methods |
 |---|---|
-| Pattern | `.stutter()` |
 | Amplitude | `.duckWith()`, `.pumpWith()`, `.swellWith()`, `.sidechain()` |
-| Tone | `.eq()` |
-| Routing | `.send()`, `.mute()` (DSL only), `.solo()`, `.layer()` |
+| Routing | `.send()`, `.layer()` |
 | Modulation | ALL — `.tremolo()`, `.vibrato()`, `.wobble()`, `.autopan()`, `.flutter()`, `.breathe()`, `.drift()`, `.swell()`, `.modulate()` |
 
 See [`docs/design/dsl-audit.md`](design/dsl-audit.md) for full audit detail including per-field engine hydration trace.

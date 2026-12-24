@@ -16,7 +16,7 @@ export { createSubtractiveSynth, type SubtractiveSynthProps, type SubtractiveSyn
 export { createFMSynth, type FMSynthProps, type FMSynthComponent, type FMSynthAmpAdsr, type FMSynthModAdsr } from './synths/fm.js'
 export { createPad, type PadProps, type PadComponent } from './synths/pad.js'
 export { createRhodes, type RhodesProps, type RhodesComponent } from './synths/rhodes.js'
-export { createPluck, type PluckProps, type PluckComponent } from './synths/pluck.js'
+export { createPluck, pluckedString, type PluckProps, type PluckComponent } from './synths/pluck.js'
 export { createBass303, type Bass303Props, type Bass303Component, type Bass303AdsrProps } from './synths/bass303.js'
 export { createClap909, type Clap909Props, type Clap909Component } from './drums/clap909.js'
 export { createCowbell808, type Cowbell808Props, type Cowbell808Component } from './drums/cowbell808.js'

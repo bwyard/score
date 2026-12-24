@@ -185,6 +185,14 @@ const seq = createStepSequencer(
 | `pattern` | `PatternInput<T>` | required | Static array or `(step, bar, seed?) => T` generator |
 | `steps` | `number` | `pattern.length` (array) or `16` | Total steps before wrapping |
 | `seed` | `number` | — | Song seed forwarded to generator functions for deterministic stochastic patterns |
+| `swing` | `number` | `0` | Delays every odd step, 0–1 |
+| `humanize` | `number` | `0` | Seeded timing jitter in seconds |
+| `degrade` | `number` | `0` | Chance that a step is dropped, 0–1 |
+| `stutter` | `number` | `1` | How often each step is repeated within its own time |
+| `mask` | `PatternInput` | — | Steps that are 0 here are skipped |
+| `stepProb` | `number[]` | — | Chance of each step, 0–1 |
+| `every` | `{ n, transform }` | — | Changes the first of every `n` cycles. `transform` always gets the pattern as it was written, also when that is a function |
+| `stretch` | `number` | `1` | Plays the pattern this many times slower. A generator then gets the bar of the pattern, not of the song |
 
 #### `onStep` callback
 

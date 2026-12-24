@@ -2,6 +2,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest'
 import { writeFileSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
+import { list } from '../src/commands/list.js'
 
 // ── helpers ───────────────────────────────────────────────────────────────────
 
@@ -44,17 +45,14 @@ describe('list command', () => {
   })
 
   it('throws ScoreError when no file arg given', async () => {
-    const { list } = await import('../src/commands/list.js')
     await expect(list([])).rejects.toThrow()
   })
 
   it('throws ScoreError when file does not exist', async () => {
-    const { list } = await import('../src/commands/list.js')
     await expect(list(['/nonexistent/path/song.js'])).rejects.toThrow()
   })
 
   it('prints bpm and track count for a minimal song', async () => {
-    const { list } = await import('../src/commands/list.js')
     const path = writeTempSong(MINIMAL_SONG)
     const output: string[] = []
     vi.spyOn(console, 'log').mockImplementation((...args: unknown[]) => {
@@ -67,7 +65,6 @@ describe('list command', () => {
   })
 
   it('prints key and genre when present', async () => {
-    const { list } = await import('../src/commands/list.js')
     const path = writeTempSong(FULL_SONG)
     const output: string[] = []
     vi.spyOn(console, 'log').mockImplementation((...args: unknown[]) => {
@@ -81,7 +78,6 @@ describe('list command', () => {
   })
 
   it('prints arrangement sections when present', async () => {
-    const { list } = await import('../src/commands/list.js')
     const path = writeTempSong(FULL_SONG)
     const output: string[] = []
     vi.spyOn(console, 'log').mockImplementation((...args: unknown[]) => {
@@ -95,7 +91,6 @@ describe('list command', () => {
   })
 
   it('lists all four tracks', async () => {
-    const { list } = await import('../src/commands/list.js')
     const path = writeTempSong(FULL_SONG)
     const output: string[] = []
     vi.spyOn(console, 'log').mockImplementation((...args: unknown[]) => {
@@ -110,7 +105,6 @@ describe('list command', () => {
   })
 
   it('-t flag accepted as alias for --trust', async () => {
-    const { list } = await import('../src/commands/list.js')
     const path = writeTempSong(MINIMAL_SONG)
     await expect(list([path, '-t'])).resolves.not.toThrow()
   })

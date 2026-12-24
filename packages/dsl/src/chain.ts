@@ -62,7 +62,7 @@ type SimpleFxEntry = {
 }
 
 const SIMPLE_FX: ReadonlyArray<SimpleFxEntry & { readonly method: string }> = [
-  { method: 'distortion', effectType: 'distortion', toProps: (amount = 0.5)            => ({ drive: Math.max(0, Math.min(1, amount)) }) },
+  { method: 'distortion', effectType: 'distortion', toProps: (amount = 0.5)            => ({ amount: Math.max(0, Math.min(1, amount)) }) },
   { method: 'phaser',     effectType: 'phaser',     toProps: (depth = 0.5, rate = 1)   => ({ depth: Math.max(0, Math.min(1, depth)), rate: Math.max(0.1, rate) }) },
   { method: 'compressor', effectType: 'compressor', toProps: (threshold = -24, ratio = 4) => ({ threshold, ratio: Math.max(1, ratio) }) },
   { method: 'limiter',    effectType: 'limiter',    toProps: (ceiling = -1)             => ({ ceiling }) },
@@ -198,7 +198,7 @@ export const createPart = (
       const base = desc._pattern ?? DEFAULT_PATTERN
       // A function plays one bar forwards, then the same bar backwards.
       return cp({ ...desc, _palindrome: true, _pattern: Array.isArray(base)
-        ? [...base, ...[...base].reverse().slice(1)]
+        ? [...base, ...[...base].reverse()]
         : (step, bar, seed) => bar % 2 === 0 ? base(step, bar, seed) : base(LAST_STEP - step, bar - 1, seed) })
     },
     degrade:    (p) => cp({ ...desc, _degrade:   validateDegrade(p) }),
@@ -292,8 +292,8 @@ export const createPart = (
 
     // ── Space ─────────────────────────────────────────────────────────────────
     pan:    (v)          => cp({ ...desc, _pan: validatePan(v) }),
-    widen:  (amt)        => cp({ ...desc, ...appendFx(desc, makeFx('stereo-widener', { width: validateWiden(amt) })) }),
-    reverb: (wet, opts = {}) => cp({ ...desc, ...appendFx(desc, makeFx('reverb', { wet: validateReverbWet(wet), ...opts })) }),
+    widen:  (amt)        => cp({ ...desc, ...appendFx(desc, makeFx('stereo-widener', { width: 1 + validateWiden(amt) })) }),
+    reverb: (wet, opts = {}) => cp({ ...desc, ...appendFx(desc, makeFx('reverb', { mix: validateReverbWet(wet), ...opts })) }),
     delay:  (time, feedback) => {
       const validated = validateDelay(time, feedback)
       return cp({ ...desc, ...appendFx(desc, makeFx('delay', validated.feedback !== undefined

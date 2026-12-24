@@ -4,6 +4,8 @@
 import type { AudioComponent, ScoreAudioContext, ScoreAudioNode, BackendNode } from '@score/core'
 import { uid } from '@score/core'
 
+const LONGEST_SECONDS = 5
+
 /**
  * Configuration props for {@link createDelay}.
  *
@@ -11,7 +13,7 @@ import { uid } from '@score/core'
  * Quarter-note delay at 120 BPM = `0.5s`, eighth-note = `0.25s`.
  */
 export type DelayProps = {
-  /** Delay time in seconds. Default `0.25` (quarter note at 120 BPM). Max `5`. */
+  /** Delay time in seconds. Default `0.25` (quarter note at 120 BPM). `setTime()` can reach `5`, or twice this if that is more. */
   readonly time?: number
   /** Feedback amount `0–0.95`. Higher values create longer echo tails. Clamped to `0.95` to prevent runaway. Default `0.3`. */
   readonly feedback?: number
@@ -57,7 +59,7 @@ export const createDelay = (
   const dryGain = context.createGain({ gain: 1.0 - mixAmount })
   const wetGain = context.createGain({ gain: mixAmount })
   const feedbackGain = context.createGain({ gain: feedbackAmount })
-  const delayNode = context.createDelay({ delayTime, maxDelayTime: 5.0 })
+  const delayNode = context.createDelay({ delayTime, maxDelayTime: Math.max(LONGEST_SECONDS, 2 * delayTime) })
 
   // Route: input -> dry -> output
   inputGain.connect(dryGain)

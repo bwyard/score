@@ -187,6 +187,8 @@ export type BackendContext = {
   readonly createGain: (props?: { gain?: number }) => BackendGainNode
   readonly createNoise: (props?: { type?: NoiseType }) => BackendNoiseNode
   readonly decodeAudio: (data: ArrayBuffer) => Promise<BackendBuffer>
+  /** A mono sound from its samples, at the sample rate of the context. */
+  readonly createBuffer: (samples: Float32Array) => BackendBuffer
   readonly createBufferSource: (buffer: BackendBuffer, props?: {
     loop?: boolean
     playbackRate?: number

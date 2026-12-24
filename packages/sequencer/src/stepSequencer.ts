@@ -1,17 +1,10 @@
 // Step sequencer — resolves PatternInput<T> and triggers callbacks on transport ticks
 
+import { prngNext } from '@score/core'
 import type { PatternInput, Position } from './types.js'
 import type { Transport } from './transport.js'
 
-// Mulberry32 PRNG — inlined to avoid a cross-package dep on @score/pattern.
-// Same algorithm used in @score/pattern/transforms.ts and @prime/prime-random.
-// Returns [randomValue 0–1, nextSeed].
-const prngNext = (seed: number): [number, number] => {
-  const s = (seed + 0x6D2B79F5) >>> 0
-  let t = Math.imul(s ^ (s >>> 15), 1 | s)
-  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) >>> 0
-  return [((t ^ (t >>> 14)) >>> 0) / 0x100000000, s]
-}
+const STEPS_PER_BAR = 16
 
 /**
  * Configuration props for {@link createStepSequencer}.
@@ -48,7 +41,7 @@ export type StepSequencerProps<T = number> = {
    */
   readonly ticksPerBeat?: number
   /**
-   * Stutter repeat count. When > 1, each fired step is repeated N times within the step
+   * Stutter repeat count. Above 1, each fired step is repeated N times within the step
    * window, with each repeat evenly spaced. E.g. `stutter: 4` fires the step 4 times.
    * Defaults to `1` (no stutter).
    */
@@ -64,8 +57,8 @@ export type StepSequencerProps<T = number> = {
    */
   readonly stepProb?: ReadonlyArray<number>
   /**
-   * Every-n-cycle transform — after every `n` completed cycles, `transform` is applied
-   * to the live pattern in place (only works on array patterns).
+   * Changes the first of every `n` cycles. `transform` always gets the pattern as it was written,
+   * and the other cycles play it unchanged.
    */
   readonly every?: { readonly n: number; readonly transform: (p: number[]) => number[] }
   /**
@@ -85,20 +78,26 @@ export type StepSequencer<T = number> = {
   readonly setPattern: (pattern: PatternInput<T>) => void
   /** Number of steps reached, counted from the start of the song. */
   readonly currentStep: number
+  /**
+   * What a step plays, as it was or will be played.
+   *
+   * @param step - Step counted from the start of the song.
+   * @returns Its value, or nothing when a mask or chance leaves it out.
+   */
+  readonly valueAt: (step: number) => T | undefined
   /** Reset the step counter to zero. The transport subscription remains active. */
   readonly dispose: () => void
 }
 
 // HARDWARE BOUNDARY — property mutation on const state, no let.
-// `transforms` and `chance` only remember results that depend on earlier steps, so a
-// sequencer that starts partway through a song catches up to the same values.
+// `varied` and `chance` only remember results, so a sequencer that starts partway through a
+// song has the same values.
 type SequencerState<T> = {
-  source:     PatternInput<T>
-  pattern:    PatternInput<T>
-  steps:      number
-  step:       number
-  transforms: number                                  // `every` transforms applied to `pattern`
-  chance:     { step: number; seed: number; roll: number }
+  pattern: PatternInput<T>
+  steps:   number
+  step:    number
+  varied:  { readonly cycle: number; readonly pattern: PatternInput<T> } | undefined  // the cycle that `every` changes
+  chance:  { step: number; seed: number; roll: number }
 }
 
 /**
@@ -138,26 +137,27 @@ export const createStepSequencer = <T = number>(
   const firstChance = () => ({ step: -1, seed: props.seed ?? 0, roll: 0 })
 
   const state: SequencerState<T> = {
-    source:     props.pattern,
-    pattern:    props.pattern,
-    steps:      props.steps ?? (Array.isArray(props.pattern) ? props.pattern.length : 16),
-    step:       0,
-    transforms: 0,
-    chance:     firstChance(),
+    pattern: props.pattern,
+    steps:   props.steps ?? (Array.isArray(props.pattern) ? props.pattern.length : STEPS_PER_BAR),
+    step:    0,
+    varied:  undefined,
+    chance:  firstChance(),
   }
 
-  const applyTransforms = (cycle: number): void => {
-    const every = props.every
-    if (every === undefined || !Array.isArray(state.pattern)) return
-    const due = Math.floor(cycle / every.n)
-    if (due < state.transforms) {
-      state.pattern = state.source
-      state.transforms = 0
+  const valueOf = (pattern: PatternInput<T>, step: number, bar: number): T =>
+    // Safe: the index is within the pattern
+    Array.isArray(pattern) ? pattern[step % pattern.length] as T : pattern(step, bar, props.seed)
+
+  const patternIn = (cycle: number, bar: number): PatternInput<T> => {
+    const { every } = props
+    if (every === undefined || cycle % every.n !== 0) return state.pattern
+    if (state.varied?.cycle !== cycle) {
+      const written = Array.isArray(state.pattern)
+        ? [...state.pattern]
+        : Array.from({ length: state.steps }, (_, step) => valueOf(state.pattern, step, bar))
+      state.varied = { cycle, pattern: every.transform(written as number[]) as unknown as PatternInput<T> }
     }
-    while (state.transforms < due) {
-      state.pattern = every.transform(state.pattern as unknown as number[]) as unknown as PatternInput<T>
-      state.transforms += 1
-    }
+    return state.varied.pattern
   }
 
   const rollFor = (step: number): number => {
@@ -169,52 +169,43 @@ export const createStepSequencer = <T = number>(
     return state.chance.roll
   }
 
-  const resolvePattern = (currentStep: number, bar: number): T => {
-    if (Array.isArray(state.pattern)) {
-      // Guard clause: ensure safe array access
-      const index = currentStep % state.pattern.length
-      const value = state.pattern[index]
-      // Safe: index is always within bounds due to modulo with non-zero length
-      return value as T
-    }
-    return state.pattern(currentStep, bar, props.seed)
+  const ticksPerStep = props.stretch !== undefined ? Math.max(1, Math.round(props.stretch)) : 1
+
+  // A stretched pattern is in a bar of its own.
+  const patternBarOf = (step: number, bar: number): number => ticksPerStep === 1 ? bar : Math.floor(step / STEPS_PER_BAR)
+
+  const isDropped = (place: number, bar: number): boolean => {
+    if (props.degrade === undefined || props.degrade <= 0) return false
+    return prngNext(((place * 1237 + bar * 4567) ^ (props.seed ?? 0)) >>> 0)[0] < props.degrade
+  }
+
+  const isMasked = (place: number, patternBar: number): boolean => {
+    if (props.mask === undefined) return false
+    return !(Array.isArray(props.mask) ? props.mask[place % props.mask.length] : props.mask(place, patternBar, props.seed))
+  }
+
+  const isUnlucky = (step: number, place: number): boolean =>
+    props.stepProb !== undefined && rollFor(step) >= (props.stepProb[place % props.stepProb.length] ?? 1)
+
+  const plays = (step: number, bar: number): boolean => {
+    const place = step % state.steps
+    return !isDropped(place, bar) && !isMasked(place, patternBarOf(step, bar)) && !isUnlucky(step, place)
+  }
+
+  const valueIn = (step: number, bar: number): T => {
+    const patternBar = patternBarOf(step, bar)
+    return valueOf(patternIn(Math.floor(step / state.steps), patternBar), step % state.steps, patternBar)
   }
 
   transport.onTick((position): void => {
-    const ticksPerStep = props.stretch !== undefined ? Math.max(1, Math.round(props.stretch)) : 1
     if (position.index % ticksPerStep !== 0) return
 
     const step = position.index / ticksPerStep
     const currentStepNumber = step % state.steps
     state.step = step + 1
-    applyTransforms(Math.floor(step / state.steps))
 
-    // Degrade — seeded per-step probability drop. Step counter advances even when dropped.
-    if (props.degrade !== undefined && props.degrade > 0) {
-      const degradeSeed = ((currentStepNumber * 1237 + position.bar * 4567) ^ (props.seed ?? 0)) >>> 0
-      const [rand] = prngNext(degradeSeed)
-      if (rand < props.degrade) return
-    }
-
-    // Mask gate — skip step if mask value is falsy at this step
-    const maskAllow = (() => {
-      if (props.mask === undefined) return true
-      if (Array.isArray(props.mask)) {
-        const idx = currentStepNumber % props.mask.length
-        return Boolean(props.mask[idx])
-      }
-      return Boolean(props.mask(currentStepNumber, position.bar, props.seed))
-    })()
-
-    // StepProb gate — seeded roll per step
-    const probAllow = (() => {
-      if (props.stepProb === undefined) return true
-      const threshold = props.stepProb[currentStepNumber % props.stepProb.length] ?? 1
-      return rollFor(step) < threshold
-    })()
-
-    if (maskAllow && probAllow) {
-      const value = resolvePattern(currentStepNumber, position.bar)
+    if (plays(step, position.bar)) {
+      const value = valueIn(step, position.bar)
 
       // Swing — delay odd steps by a fraction of a tick duration
       const ticksPerBeat = props.ticksPerBeat ?? 4
@@ -252,8 +243,8 @@ export const createStepSequencer = <T = number>(
 
   const sequencer: StepSequencer<T> = {
     setPattern: (pattern: PatternInput<T>): void => {
-      state.source = pattern
       state.pattern = pattern
+      state.varied = undefined
       if (Array.isArray(pattern)) {
         state.steps = props.steps ?? pattern.length
       }
@@ -261,12 +252,16 @@ export const createStepSequencer = <T = number>(
 
     get currentStep() { return state.step },
 
+    valueAt: (step: number): T | undefined => {
+      const bar = Math.floor(step * ticksPerStep / STEPS_PER_BAR)
+      return plays(step, bar) ? valueIn(step, bar) : undefined
+    },
+
     dispose: (): void => {
       // Reset state — transport owns the tick subscription lifecycle
-      state.step       = 0
-      state.pattern    = state.source
-      state.transforms = 0
-      state.chance     = firstChance()
+      state.step   = 0
+      state.varied = undefined
+      state.chance = firstChance()
     },
   }
 

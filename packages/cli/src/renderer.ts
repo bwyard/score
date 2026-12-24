@@ -1,64 +1,13 @@
-// Offline renderer — renders a SongDefinition to a raw audio buffer.
-//
-// Uses OfflineAudioContext to schedule all notes upfront and render without
-// a real-time audio device. Instruments supported: kick, snare, hihat, synth, arp.
-// Theremin and sax (continuous, non-pattern) are skipped in offline mode.
-//
-// HARDWARE BOUNDARY: offline rendering is inherently time-sequential;
-// the step loop here is a controlled boundary exception, not DSL-layer state.
+// Offline renderer — plays a song into a buffer instead of a device.
+// It runs the same engine as live playback, so an export sounds like what was heard.
 
-import { readFileSync } from 'node:fs'
 import { createOfflineContext } from '@score/core'
-import { decodeSample, createSamplePlayer } from '@score/core'
-import { createMixer } from '@score/mixer'
-import { resolveFreq } from '@score/dsl'
-import type {
-  SongDefinition, InstrumentDescriptor,
-  KickProps, SnareProps, HiHatProps, SynthDSLProps, SampleProps, ArpDSLProps,
-} from '@score/dsl'
-import {
-  isInstrumentDescriptor,
-  triggerKick, triggerSnare, triggerHiHat, triggerSynth,
-} from './engine.js'
-
-// ── Constants ─────────────────────────────────────────────────────────────────
+import type { SongDefinition } from '@score/dsl'
+import { createScoreEngine } from './engine.js'
 
 const STEPS_PER_BAR = 16
 const LEAD_TIME     = 0.01  // small offset so first event doesn't clip at t=0
 const TAIL_SEC      = 0.5   // render a little past the last note for release tails
-
-// ── Pattern evaluation ────────────────────────────────────────────────────────
-
-const evalPattern = <T>(
-  pattern: T[] | ((step: number, bar: number) => T),
-  step: number,
-  bar: number,
-): T => {
-  if (Array.isArray(pattern)) return pattern[step % pattern.length] as T
-  return pattern(step, bar)
-}
-
-// ── Arrangement — active track set per bar ────────────────────────────────────
-
-const buildArrangementMap = (song: SongDefinition): Map<number, Set<string>> | null => {
-  if (song.arrangement.length === 0) return null
-
-  const result = new Map<number, Set<string>>()
-  let cursor = 0
-  for (const section of song.arrangement) {
-    for (let b = 0; b < section.bars; b++) {
-      const activeIds = new Set(
-        section.tracks
-          .map(t => isInstrumentDescriptor(t) ? t : t.component)
-          .filter(isInstrumentDescriptor)
-          .map((d: InstrumentDescriptor) => d.id),
-      )
-      result.set(cursor + b, activeIds)
-    }
-    cursor += section.bars
-  }
-  return result
-}
 
 // ── WAV encoder ───────────────────────────────────────────────────────────────
 
@@ -126,10 +75,7 @@ export type RenderOptions = {
 /**
  * Render a {@link SongDefinition} to an audio buffer using offline processing.
  *
- * All note events are scheduled upfront into an {@link OfflineAudioContext},
- * then rendered to a buffer synchronously. Supported instrument types:
- * `kick`, `snare`, `hihat`, `synth`, `arp`, `sample`.
- * Theremin and Sax (continuous, non-pattern) are not rendered offline.
+ * Every step is scheduled up front by the engine that plays songs live, then rendered.
  *
  * @param song    - Compiled song descriptor.
  * @param options - Render configuration.
@@ -162,122 +108,14 @@ export const renderSong = async (
   const durationSec = totalSteps * stepSec + TAIL_SEC
   const length     = Math.ceil(durationSec * sampleRate)
 
-  const ctx = createOfflineContext({ length, sampleRate, numberOfChannels: channels })
-  const mixer = createMixer(ctx, { masterVolume: 0.85 })
+  const context = createOfflineContext({ length, sampleRate, numberOfChannels: channels })
+  const end     = LEAD_TIME + totalSteps * stepSec
+  // Half a step short of the end: the step after the last bar is not part of the song.
+  const engine  = await createScoreEngine(song, { context, aheadSeconds: end - stepSec / 2 })
 
-  const descriptors = song.tracks
-    .map(t => isInstrumentDescriptor(t) ? t : t.component)
-    .filter(isInstrumentDescriptor)
-
-  // Pre-decode sample buffers before scheduling
-  type RenderedBuffer = Awaited<ReturnType<typeof decodeSample>>
-  const sampleBuffers = new Map<string, RenderedBuffer>()
-  await Promise.all(
-    descriptors
-      .filter(d => d.instrumentType === 'sample')
-      .map(async (d) => {
-        const props = d.props as SampleProps
-        const raw = readFileSync(props.path)
-        const arrayBuffer = raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength)
-        sampleBuffers.set(d.id, await decodeSample(ctx, arrayBuffer))
-      }),
-  )
-
-  // Per-track channel inputs
-  type GainNode = ReturnType<typeof ctx.createGain>
-  const channelInputs: GainNode[] = descriptors.map(comp => {
-    const channel = mixer.addChannel({ name: comp.instrumentType, effects: [] })
-    return channel.input as unknown as GainNode
-  })
-
-  // Build arrangement map for mute logic
-  const arrangementMap = buildArrangementMap(song)
-
-  const isTrackActive = (descriptor: InstrumentDescriptor, bar: number): boolean => {
-    if (!arrangementMap) return true
-    const activeIds = arrangementMap.get(bar % totalBars)
-    return activeIds ? activeIds.has(descriptor.id) : true
-  }
-
-  // Schedule all steps upfront — hardware boundary (sequential time loop)
-  for (let absStep = 0; absStep < totalSteps; absStep++) {
-    const bar     = Math.floor(absStep / STEPS_PER_BAR)
-    const barStep = absStep % STEPS_PER_BAR
-    const time    = absStep * stepSec + LEAD_TIME
-
-    descriptors.forEach((desc, i) => {
-      const dest = channelInputs[i]
-      if (!dest) return
-      if (!isTrackActive(desc, bar)) return
-
-      switch (desc.instrumentType) {
-        case 'kick': {
-          const props = desc.props as KickProps
-          const pattern = props.pattern ?? [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]
-          const hit = evalPattern(pattern, barStep, bar)
-          if (hit) triggerKick(ctx, time, props, dest)
-          break
-        }
-        case 'snare': {
-          const props = desc.props as SnareProps
-          const pattern = props.pattern ?? [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0]
-          const hit = evalPattern(pattern, barStep, bar)
-          if (hit) triggerSnare(ctx, time, props, dest)
-          break
-        }
-        case 'hihat': {
-          const props = desc.props as HiHatProps
-          const pattern = props.pattern ?? [1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0]
-          const hit = evalPattern(pattern, barStep, bar)
-          if (hit) triggerHiHat(ctx, time, props, dest)
-          break
-        }
-        case 'synth': {
-          const props = desc.props as SynthDSLProps
-          const rawPattern = props.pattern ?? props.sequence ?? [1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 1, 0, 0, 1, 0, 0]
-          const pattern: (number | string)[] = Array.isArray(rawPattern) ? rawPattern : []
-          const val = evalPattern(pattern, barStep, bar)
-          const freq = resolveFreq(val)
-          if (freq > 0) triggerSynth(ctx, time, props, freq, dest)
-          break
-        }
-        case 'arp': {
-          const props = desc.props as ArpDSLProps
-          const notes = props.notes
-          if (notes.length === 0) break
-          const noteIdx = absStep % notes.length
-          const note = notes[noteIdx] ?? notes[0] ?? 'C4'
-          const freq = resolveFreq(note)
-          if (freq > 0) triggerSynth(ctx, time, {
-            wave: props.wave ?? 'triangle',
-            gain: props.gain ?? 0.3,
-            envelope: props.envelope,
-          } as SynthDSLProps, freq, dest)
-          break
-        }
-        case 'sample': {
-          const props = desc.props as SampleProps
-          const buf = sampleBuffers.get(desc.id)
-          if (!buf) break
-          const pattern = props.pattern ?? [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-          const hit = evalPattern(pattern, barStep, bar)
-          if (hit) {
-            const player = createSamplePlayer(ctx, buf, {
-              loop: props.loop ?? false,
-              playbackRate: props.rate ?? 1.0,
-              gain: props.volume ?? 1.0,
-            })
-            player.connect(dest)
-            player.start(time)
-          }
-          break
-        }
-        // theremin and sax are continuous instruments — not rendered offline
-        default:
-          break
-      }
-    })
-  }
-
-  return ctx.startRendering()
+  engine.start({ time: LEAD_TIME, bar: 0 })
+  engine.stop(end)
+  const rendered = await context.startRendering()
+  engine.dispose()
+  return rendered
 }

@@ -3,9 +3,52 @@
 
 import { describe, it, expect } from 'vitest'
 import { useHarness } from '../utils/harness.js'
-import { createPluck } from '../../src/synths/pluck.js'
+import { createPluck, pluckedString } from '../../src/synths/pluck.js'
 
 const h = useHarness()
+
+const RATE = 48_000
+const string = (frequency: number, feedback = 0.99) => pluckedString({ frequency, feedback, burstDuration: 0.02 }, RATE)
+const energy = (samples: Float32Array) => samples.reduce((sum, x) => sum + x * x, 0)
+
+/** How strong a pitch is in the part of a sound after its first 100 ms. */
+const strength = (samples: Float32Array, hz: number): number => {
+  const heard = samples.slice(4_800, 4_800 + 9_600)
+  const [re, im] = heard.reduce<[number, number]>(([re, im], x, n) => {
+    const angle = 2 * Math.PI * hz * n / RATE
+    const window = 0.5 - 0.5 * Math.cos(2 * Math.PI * n / heard.length)
+    return [re + x * window * Math.cos(angle), im + x * window * Math.sin(angle)]
+  }, [0, 0])
+  return Math.hypot(re, im)
+}
+
+describe('pluckedString', () => {
+  it.each([82.4, 220, 440, 880, 1760])('is in tune at %d Hz', hz => {
+    const samples = string(hz, 0.998)
+    // Within a tenth of a semitone, the written pitch is the strongest one.
+    const cents = Array.from({ length: 41 }, (_, i) => (i - 20) * 10)
+    const strongest = cents.reduce((best, cent) =>
+      strength(samples, hz * 2 ** (cent / 1200)) > strength(samples, hz * 2 ** (best / 1200)) ? cent : best)
+    expect(Math.abs(strongest)).toBeLessThanOrEqual(10)
+  })
+
+  it('starts loud, fades away, and never grows', () => {
+    for (const feedback of [0, 0.5, 0.99, 0.9999]) {
+      const samples = string(110, feedback)
+      expect(samples.every(x => Math.abs(x) <= 1)).toBe(true)
+      expect(energy(samples.slice(-2_400))).toBeLessThan(energy(samples.slice(0, 2_400)))
+      expect(Math.abs(samples[samples.length - 1] ?? 1)).toBeLessThan(0.01)
+    }
+  })
+
+  it('rings for longer when it is lower', () => {
+    expect(string(82.4).length).toBeGreaterThan(2 * string(440).length)
+  })
+
+  it('is the same every time', () => {
+    expect(string(330)).toEqual(string(330))
+  })
+})
 
 describe('createPluck', () => {
   it('has noteOn, noteOff, setFrequency, setGain, connect, disconnect, dispose', () => {
@@ -45,8 +88,13 @@ describe('createPluck', () => {
     expect(gains[gains.length - 1]?.gain).toBeCloseTo(0.5)
   })
 
-  it('noteOn does not throw', () => {
-    expect(() => { createPluck(h.mockContext()).noteOn(0) }).not.toThrow()
+  it('noteOn plays the string at its time, and ends the one before it', () => {
+    const ctx = h.mockContext()
+    const pluck = createPluck(ctx)
+    pluck.noteOn(1)
+    pluck.noteOn(2)
+    const [first, second] = ctx.createdBufferSources
+    expect([first?.startCalls[0]?.time, first?.stopCalls[0]?.time, second?.startCalls[0]?.time]).toEqual([1, 2, 2])
   })
 
   it('noteOn can be called multiple times (re-trigger)', () => {

@@ -59,6 +59,20 @@ describe('starting partway through a song', () => {
   })
 })
 
+describe('a stretched pattern that is a function', () => {
+  it('gets the bar of the pattern, not of the song', async () => {
+    const context = { currentTime: 0 }
+    const transport = createTransport(context, { bpm: 120 })
+    const asked: string[] = []
+    createStepSequencer(transport, { pattern: (step, bar) => { asked.push(`${String(bar)}:${String(step)}`); return 0 }, stretch: 2 }, () => undefined)
+    transport.play()
+    context.currentTime = TICK * 40
+    await new Promise(resolve => setTimeout(resolve, 60))
+    transport.stop()
+    expect(asked.slice(14, 18)).toEqual(['0:14', '0:15', '1:0', '1:1'])
+  })
+})
+
 describe('stopping on a bar', () => {
   it('does not play the first step of that bar', async () => {
     const context = { currentTime: 0 }

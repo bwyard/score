@@ -9,6 +9,7 @@
 
 import { z }          from 'zod'
 import { ScoreError } from '@score/core'
+import { pitchClasses } from './theory.js'
 
 // ── Internal schema definitions ───────────────────────────────────────────────
 
@@ -95,7 +96,7 @@ const schemaGlyphKind       = z.string().min(1)
 const schemaOpacity         = z.number().min(0).max(1)
 
 const schemaDelayTime       = z.union([
-  z.string().regex(/^\d+(\.\d+)?(n|t|\.)?$/, 'Delay time must be a seconds number or note value e.g. "8n", "4t".'),
+  z.string().regex(/^(1[/])?(1|2|4|8|16|32|64)n?[t.d]?$/, 'Delay time must be a seconds number or note value e.g. "8n", "4t", "8n.".'),
   z.number().min(0).max(10),
 ])
 
@@ -209,10 +210,14 @@ export const validateNotes = (arr: unknown): (string | number)[] =>
   parse(schemaNotesArray, arr, 'notes', 'Use a non-empty array e.g. .notes(["C4","E4","G4"]).')
 
 /** `.scale(name, root)` — non-empty strings. */
-export const validateScale = (name: unknown, root: unknown): { name: string; root: string } => ({
-  name: parse(schemaScaleName, name, 'scale', 'Use a scale name e.g. .scale("minor", "C").'),
-  root: parse(schemaScaleRoot, root, 'scale', 'Use a root note e.g. .scale("minor", "C").'),
-})
+export const validateScale = (name: unknown, root: unknown): { name: string; root: string } => {
+  const scale = {
+    name: parse(schemaScaleName, name, 'scale', 'Use a scale name e.g. .scale("minor", "C").'),
+    root: parse(schemaScaleRoot, root, 'scale', 'Use a root note e.g. .scale("minor", "C").'),
+  }
+  pitchClasses(scale.name, scale.root)
+  return scale
+}
 
 /** `.pitch(semitones)` — integer -48 to +48. */
 export const validatePitch = (semitones: unknown): number =>

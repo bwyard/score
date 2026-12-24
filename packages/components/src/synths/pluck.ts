@@ -1,15 +1,11 @@
 // pluck.ts — Karplus-Strong string pluck component for @score/components
 //
-// Signal path: noise burst → DelayNode (period = 1/freq) → BiquadFilter LP (0.99 gain)
-//              → feedback loop (delay → filter → delay) → output gain.
-//
-// On noteOn: short noise burst seeds the delay line. The LP filter dissipates high-frequency
-// energy each round trip, simulating the natural decay of a plucked string.
-// Release is implicit: the feedback loop decays naturally; noteOff is accepted for API
-// compatibility but the string rings until it is silent.
+// A short burst of noise goes round a loop that is one period long, and loses some of its highs each time.
+// Worked out sample by sample, because audio nodes cannot feed back faster than every 128 samples: such a
+// loop is out of tune above 370 Hz.
 
-import type { AudioComponent, ScoreAudioContext, ScoreAudioNode } from '@score/core'
-import { uid } from '@score/core'
+import type { AudioComponent, BackendBuffer, BackendBufferSourceNode, ScoreAudioContext, ScoreAudioNode } from '@score/core'
+import { prngNext, uid } from '@score/core'
 
 /**
  * Configuration props for {@link createPluck}.
@@ -37,7 +33,7 @@ export type PluckProps = {
  */
 export type PluckComponent = AudioComponent & {
   /**
-   * Trigger a pluck: seed the delay line with a noise burst.
+   * Pluck the string.
    * The string rings and decays naturally; no explicit noteOff is needed.
    * @param time - Schedule time in seconds. Defaults to `context.currentTime`.
    */
@@ -48,7 +44,7 @@ export type PluckComponent = AudioComponent & {
    */
   readonly noteOff: (time?: number) => void
   /**
-   * Set the pluck frequency in Hz. Updates the delay line period.
+   * Set the pitch in Hz, also of a string that still sounds.
    * @param value - Target frequency in Hz.
    * @param time  - Optional schedule time.
    */
@@ -61,22 +57,75 @@ export type PluckComponent = AudioComponent & {
   readonly setGain: (value: number, time?: number) => void
 }
 
-// HARDWARE BOUNDARY — burst started state: append-only flag per trigger cycle.
-// Pluck allows re-trigger, so started tracks whether the current noise source is live.
-type BurstState = { active: boolean }
+const LOWEST_HZ = 20
+const HIGHEST_HZ = 8000
+const LONGEST_SECONDS = 5
+const QUIET = 0.001
+const NOISE_SEED = 1983
+
+type StringShape = { readonly frequency: number; readonly feedback: number; readonly burstDuration: number }
+
+const within = (value: number, least: number, most: number): number => Math.min(most, Math.max(least, value))
+
+const secondsUntilQuiet = ({ frequency, feedback }: StringShape): number =>
+  Math.min(LONGEST_SECONDS, (feedback <= 0 ? 1 : 1 + Math.log(QUIET) / Math.log(feedback)) / frequency + 0.05)
+
+/**
+ * The sound of a plucked string, with its loudest sample at 1. The same string always gives the same sound.
+ *
+ * @param shape - Pitch in Hz, how much of the sound is left after each round, and seconds of noise at the start.
+ * @param sampleRate - Samples per second.
+ * @returns The samples.
+ *
+ * @example
+ * ```ts
+ * const lowE = pluckedString({ frequency: 82.4, feedback: 0.99, burstDuration: 0.02 }, 48000)
+ * ```
+ */
+export const pluckedString = (shape: StringShape, sampleRate: number): Float32Array => {
+  const samples = new Float32Array(Math.ceil((shape.burstDuration + secondsUntilQuiet(shape)) * sampleRate))
+  const burst = Math.max(1, Math.round(shape.burstDuration * sampleRate))
+  // The mean of two neighbours is half a sample late.
+  const period = sampleRate / shape.frequency - 0.5
+  const [whole, part] = [Math.floor(period), period % 1]
+  const ago = (now: number, by: number): number => samples[now - by] ?? 0
+  const state = { seed: NOISE_SEED, loudest: 0 }
+  samples.forEach((_, now) => {
+    const between = (by: number): number => ago(now, by) * (1 - part) + ago(now, by + 1) * part
+    const [roll, seed] = prngNext(state.seed)
+    const noise = now < burst ? (roll * 2 - 1) * (1 - now / burst) : 0
+    const sample = noise + shape.feedback * (between(whole) + between(whole + 1)) / 2
+    samples[now] = sample
+    state.seed = seed
+    state.loudest = Math.max(state.loudest, Math.abs(sample))
+  })
+  const fade = Math.min(samples.length, Math.round(0.01 * sampleRate))
+  return samples.map((x, now) => x / state.loudest * Math.min(1, (samples.length - now) / fade))
+}
+
+const MOST_STRINGS = 64
+
+// HARDWARE BOUNDARY — strings that were plucked before. Working one out can take longer than a tick.
+const known = new WeakMap<ScoreAudioContext, Map<string, BackendBuffer>>()
+
+const stringOn = (context: ScoreAudioContext, shape: StringShape): BackendBuffer => {
+  const strings = known.get(context) ?? new Map<string, BackendBuffer>()
+  known.set(context, strings)
+  const key = [shape.frequency, shape.feedback, shape.burstDuration].join(' ')
+  const buffer = strings.get(key) ?? context.createBuffer(pluckedString(shape, context.sampleRate))
+  const [oldest] = strings.keys()
+  if (oldest !== undefined && !strings.has(key) && strings.size >= MOST_STRINGS) strings.delete(oldest)
+  strings.set(key, buffer)
+  return buffer
+}
+
+// HARDWARE BOUNDARY — the string that sounds now, and the pitch of the next one.
+type StringState = { source: BackendBufferSourceNode | undefined; playing: number; frequency: number }
 
 /**
  * Create a Karplus-Strong string pluck component.
  *
- * Signal path:
- * ```
- * noise burst → [delay line (1/freq)] ← feedback ← [LP filter (0.99)] ←┘
- *                         ↓
- *                     output gain
- * ```
- * The delay period equals one period of the fundamental frequency (`1 / freq`).
- * The low-pass filter attenuates high frequencies on each round trip, modelling
- * natural string damping. Feedback gain ≈ 0.99 gives a sustain of several seconds.
+ * The string rings by itself until it is quiet, high notes for less long than low ones.
  *
  * @param context - Backend audio context.
  * @param props   - Pluck configuration. All fields optional.
@@ -87,11 +136,10 @@ type BurstState = { active: boolean }
  * // Guitar-like pluck at E2
  * const pluck = createPluck(context, { frequency: 82.4, feedback: 0.995 })
  * pluck.connect(context.destination)
- * pluck.noteOn(context.currentTime)  // burst fires, string rings out naturally
- * // noteOff is optional — decay is natural
- * pluck.dispose()
+ * pluck.noteOn(context.currentTime)
  * ```
  *
+ * @see {@link pluckedString} — the sound itself
  * @see {@link PluckProps}
  * @see {@link PluckComponent}
  * @throws Never — invalid props are silently clamped.
@@ -100,66 +148,37 @@ export const createPluck = (
   context: ScoreAudioContext,
   props?: PluckProps,
 ): PluckComponent => {
-  const freq          = props?.frequency     ?? 220
-  const feedbackGain  = Math.min(0.9999, Math.max(0, props?.feedback ?? 0.99))
-  const burstDuration = props?.burstDuration ?? 0.02
-  const outputLevel   = props?.gain          ?? 0.7
+  const feedback      = within(props?.feedback ?? 0.99, 0, 0.9999)
+  const burstDuration = within(props?.burstDuration ?? 0.02, 0.001, 0.5)
+  const outputGain    = context.createGain({ gain: props?.gain ?? 0.7 })
+  const audible       = (hz: number): number => within(hz, LOWEST_HZ, HIGHEST_HZ)
+  const state: StringState = { source: undefined, playing: 0, frequency: audible(props?.frequency ?? 220) }
 
-  // Delay line: period = 1 / fundamental frequency
-  const delayTime = 1 / freq
-  const delay     = context.createDelay({ delayTime, maxDelayTime: 1 / 20 }) // min 20 Hz
-
-  // Low-pass filter in the feedback path — loss of high-frequency energy per round trip
-  const feedbackFilter = context.createFilter({ type: 'lowpass', frequency: 8000, Q: 0.5 })
-
-  // Feedback gain node
-  const fbGain = context.createGain({ gain: feedbackGain })
-
-  // Output gain
-  const outputGain = context.createGain({ gain: outputLevel })
-
-  // Feedback loop: delay → feedbackFilter → fbGain → delay (circular)
-  // Also tap output: delay → outputGain → (caller destination)
-  delay.connect(feedbackFilter)
-  feedbackFilter.connect(fbGain)
-  fbGain.connect(delay)        // feedback
-  delay.connect(outputGain)    // output tap
-
-  // HARDWARE BOUNDARY — noise burst state per trigger
-  const burstState: BurstState = { active: false }
-
-  const noteOn = (time?: number): void => {
-    const t = time ?? context.currentTime
-    // Seed the delay line with a short noise burst
-    const noise = context.createNoise({ type: 'white' })
-    const burstEnv = context.createGain({ gain: 1.0 })
-
-    noise.connect(burstEnv)
-    burstEnv.connect(delay)
-
-    // Schedule burst: ramp gain to 0 over burstDuration, then silence
-    burstEnv.scheduleEnvelope({
-      peak: 1.0, attack: 0.001, decay: burstDuration,
-      sustain: 0, release: 0,
-      startTime: t, duration: burstDuration + 0.002,
-    })
-
-    burstState.active = true
-    // Stop noise source after burst completes (no need to keep it running)
-    noise.stop(t + burstDuration + 0.01)
+  const silence = (time?: number): void => {
+    try { state.source?.stop(time) } catch { /* already stopped */ }
   }
-
-  // noteOff is a no-op — Karplus-Strong decays naturally
-  const noteOff = (_time?: number): void => { /* natural decay */ }
 
   const component: PluckComponent = {
     id:   uid('pluck'),
     type: 'pluck' as const,
-    noteOn,
-    noteOff,
+
+    noteOn: (time?: number) => {
+      const at = time ?? context.currentTime
+      silence(at)
+      const { frequency } = state
+      const source = context.createBufferSource(stringOn(context, { frequency, feedback, burstDuration }))
+      source.connect(outputGain)
+      source.start(at)
+      source.onended = () => { try { source.disconnect() } catch { /* already disconnected */ } }
+      state.source = source
+      state.playing = frequency
+    },
+
+    noteOff: (_time?: number) => { /* natural decay */ },
 
     setFrequency: (value: number, time?: number) => {
-      delay.setDelayTime(1 / Math.max(20, value), time)
+      state.frequency = audible(value)
+      if (state.playing > 0) state.source?.setPlaybackRate(state.frequency / state.playing, time)
     },
 
     setGain: (value: number, time?: number) => {
@@ -177,11 +196,8 @@ export const createPluck = (
     },
 
     dispose: () => {
-      try { delay.disconnect()         } catch { /* already disconnected */ }
-      try { feedbackFilter.disconnect() } catch { /* already disconnected */ }
-      try { fbGain.disconnect()        } catch { /* already disconnected */ }
-      try { outputGain.disconnect()    } catch { /* already disconnected */ }
-      void burstState // suppress unused warning (state is write-only in this scope)
+      silence()
+      try { outputGain.disconnect() } catch { /* already disconnected */ }
     },
   }
 
